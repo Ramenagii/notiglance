@@ -59,23 +59,31 @@ class WidgetRenderTest {
         }
     }
 
-    private fun check(name: String, heightDp: Int, mode: WidgetThemeMode, caughtUp: Boolean = false) = runBlocking {
+    private fun check(
+        name: String,
+        heightDp: Int,
+        mode: WidgetThemeMode,
+        caughtUp: Boolean = false,
+        widthDp: Int = 320,
+        hidden: Boolean = false,
+        status: ListenerStatus = ListenerStatus.CONNECTED
+    ) = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val all = CategoryId.FIXED_ORDER.mapIndexed { i, cat ->
-            CategoryRowModel(cat, i + 3, if (caughtUp || i == 4) 0 else i + 1, listOf(lines[i]), 0L)
+            CategoryRowModel(cat, i + 3, if (caughtUp || i == 4) 0 else i + 1, if (hidden) emptyList() else listOf(lines[i]), 0L)
         }
         val max = if (heightDp < 170) 3 else if (heightDp < 290) 5 else 6
         val snapshot = WidgetOverviewSnapshot(
             all.sumOf { it.totalCount }, all.sumOf { it.newCount }, 1L, 1_700_000_000_000L, DensityMode.MEDIUM,
             all.take(max), all.drop(max).sumOf { it.totalCount }, all.drop(max).sumOf { it.newCount },
-            ListenerStatus.CONNECTED, 0L
+            status, 0L
         )
-        val views = Host(snapshot, mode).compose(context, size = DpSize(320.dp, heightDp.dp))
+        val views = Host(snapshot, mode).compose(context, size = DpSize(widthDp.dp, heightDp.dp))
         val parent = FrameLayout(context)
         val view = views.apply(context, parent)
         parent.addView(view, FrameLayout.LayoutParams(-1, -1))
         val density = context.resources.displayMetrics.density
-        val w = (320 * density).toInt()
+        val w = (widthDp * density).toInt()
         val h = (heightDp * density).toInt()
         parent.measure(
             View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
@@ -90,6 +98,22 @@ class WidgetRenderTest {
         val texts = mutableListOf<Pair<TextView, Int>>()
         collect(parent, 0, texts)
         assertTrue("no text rendered in $name", texts.isNotEmpty())
+        val labels = texts.map { it.first.text.toString() }
+        if (status == ListenerStatus.DISCONNECTED) assertTrue("Paused" in labels)
+        if (status == ListenerStatus.PERMISSION_MISSING) {
+            assertTrue("Notification access is off" in labels)
+            assertTrue(lines.none { it in labels })
+        } else {
+            assertTrue(if (caughtUp) labels.none { it.startsWith("+") } else "+1" in labels)
+            if (widthDp == 180 && heightDp == 110) {
+                assertTrue("\u2713" in labels)
+                assertTrue(lines.first() in labels)
+            }
+        }
+        if (hidden) {
+            assertTrue(lines.none { it in labels })
+            assertTrue(labels.containsAll(listOf("People", "Work", "Money", "Deliveries", "Updates")))
+        }
         texts.forEach { (text, top) ->
             assertTrue(
                 "'${text.text}' clipped in $name: height ${text.height}, bottom ${top + text.height} of $h",
@@ -105,6 +129,20 @@ class WidgetRenderTest {
         if (view is ViewGroup) for (i in 0 until view.childCount) collect(view.getChildAt(i), y, out)
     }
 
+    @Test fun pickerPreview() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val layout = io.github.ramenagii.notiglance.R.layout.notiglance_widget_preview
+        val view = android.widget.RemoteViews(context.packageName, layout).apply(context, FrameLayout(context))
+        val texts = mutableListOf<Pair<TextView, Int>>()
+        collect(view, 0, texts)
+        val labels = texts.map { it.first.text.toString() }
+        assertTrue(labels.containsAll(listOf("7 new", "Caught up", "+4", "+2", "+1")))
+    }
+
+    @Test fun privateGrid() = check("private-grid", 210, WidgetThemeMode.CERAMIC, hidden = true)
+    @Test fun narrowCompact() = check("narrow-compact", 110, WidgetThemeMode.OBSIDIAN, widthDp = 180)
+    @Test fun paused() = check("paused", 210, WidgetThemeMode.CERAMIC, status = ListenerStatus.DISCONNECTED)
+    @Test fun noAccess() = check("no-access", 210, WidgetThemeMode.SYSTEM, status = ListenerStatus.PERMISSION_MISSING)
     @Test fun compactDark() = check("compact-dark", 110, WidgetThemeMode.OBSIDIAN)
     @Test fun shortLight() = check("short-light", 210, WidgetThemeMode.CERAMIC)
     @Test fun standardDark() = check("standard-dark", 260, WidgetThemeMode.OBSIDIAN)

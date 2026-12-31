@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="preview_new">7 new</string>
+    <string name="preview_caught_up">Caught up</string>
+    <string name="preview_people">People</string>
+    <string name="preview_people_summary">Anna, Josh · Dinner at 7?</string>
+    <string name="preview_money">Money</string>
+    <string name="preview_money_summary">GCash · +₱2,500 from Josh</string>
+    <string name="preview_deliveries">Deliveries</string>
+    <string name="preview_deliveries_summary">Shopee · Arriving nearby</string>
+    <string name="preview_plus_4">+4</string>
+    <string name="preview_plus_2">+2</string>
+    <string name="preview_plus_1">+1</string>
+
+    <style name="WidgetPreviewSummary">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:textColor">@color/widget_secondary_label</item>
+    </style>
+    <style name="WidgetPreviewTitle" parent="WidgetPreviewSummary">
+        <item name="android:textColor">@color/widget_label</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textSize">14sp</item>
+    </style>
+    <style name="WidgetPreviewBadge" parent="WidgetPreviewTitle">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:background">@drawable/widget_pill</item>
+        <item name="android:paddingHorizontal">6dp</item>
+        <item name="android:paddingVertical">2dp</item>
+        <item name="android:textColor">@color/widget_on_tint</item>
+        <item name="android:textSize">12sp</item>
+    </style>
+</resources>

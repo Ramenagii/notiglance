@@ -59,15 +59,20 @@ interface NotificationDao {
     @Query(
         """
         SELECT * FROM notification_records
-        WHERE title LIKE '%' || :query || '%'
-           OR text_preview LIKE '%' || :query || '%'
-           OR app_label LIKE '%' || :query || '%'
-           OR sender_name LIKE '%' || :query || '%'
+        WHERE instr(lower(app_label), lower(:query)) > 0
+           OR (:appOnly = 0 AND (
+               instr(lower(title), lower(:query)) > 0
+               OR instr(lower(text_preview), lower(:query)) > 0
+               OR instr(lower(sender_name), lower(:query)) > 0
+           ))
         ORDER BY last_updated_at_ms DESC
         LIMIT :limit
         """
     )
-    fun search(query: String, limit: Int = 100): Flow<List<NotificationRecordEntity>>
+    fun search(query: String, limit: Int = 100, appOnly: Boolean = false): Flow<List<NotificationRecordEntity>>
+
+    @Query("SELECT * FROM notification_records WHERE is_pinned = 1 ORDER BY last_updated_at_ms DESC")
+    fun observePinned(): Flow<List<NotificationRecordEntity>>
 
     @Query("UPDATE notification_records SET is_active_in_shade = 0 WHERE notification_key = :key")
     suspend fun markInactiveInShade(key: String)
