@@ -1,3 +1,5 @@
+<img align="right" src="docs/media/mark.png" width="72" alt="">
+
 # NotiGlance
 
 An Android home screen widget that sorts and shortens your notifications. It has no internet permission.
@@ -19,7 +21,7 @@ An Android home screen widget that sorts and shortens your notifications. It has
 
 On first launch, expand a sample category, tap **Caught up**, then **Replay**. The 12 sample alerts never enter your saved history. Choose **Continue** to review notification access or **Not now** on the access screen to explore widget styles without granting access. Revisit the demo from **Settings → Show introduction**.
 
-Choose **Skip setup** to go straight to the inbox. The app remembers that choice. [Watch the first-run demo](docs/media/first-run.gif) · [View the first screen](docs/media/onboarding.png)
+Choose **Skip setup** to go straight to the inbox. The app remembers that choice. [View the first screen](docs/media/onboarding.png) · [Watch the demo recorded before the icon update](docs/media/first-run.gif)
 
 ## Use the widget as your inbox
 

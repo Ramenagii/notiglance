@@ -26,7 +26,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -97,12 +96,7 @@ fun OnboardingScreen(
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back", tint = c.tint)
                     }
                 } else {
-                    Box(
-                        Modifier.size(32.dp).background(c.tint, RoundedCornerShape(10.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Outlined.Notifications, null, Modifier.size(22.dp), tint = c.onTint)
-                    }
+                    Image(painterResource(R.drawable.glance_mark), null, Modifier.size(36.dp))
                     Spacer(Modifier.width(10.dp))
                 }
                 Text(

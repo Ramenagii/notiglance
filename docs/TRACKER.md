@@ -2,9 +2,18 @@
 
 ## Latest verification (2026-12-31)
 
+### Visual assets
+
+![Adaptive, in-app and themed icons alongside the empty inbox illustration](media/identity.png)
+
+- The owl is drawn with Android vectors. The monochrome silhouette uses transparent eyes and a beak so launcher tinting preserves the face. The widget picker fallback uses a lossless WebP of a synthetic widget render.
+- [ ] Check circular and squircle masks, system tinting and launcher splash on physical devices. Compare the legacy widget picker on Android 8–11 with the preview layout on Android 12+. Check large text and TalkBack in the empty inbox.
+
+### Inbox and startup
+
 - Added opt-in dismissal after a saved preview, Recent history, source notification settings, responsive widget headers and conversation key migration. See README for the limits of dismissal.
 - 0.2.0 adds persistent setup completion, optional widget placement, independent widget and inbox privacy controls, app-only search when previews are hidden, and session checks for queued notifications. The inbox and widget renders in the README use synthetic content.
-- `testDebugUnitTest assembleDebug assembleBenchmark lintDebug --max-workers=2 --offline --continue` ran 49 tests with no failures, 0 lint errors and 36 warnings. R8 warned about parsing Kotlin metadata. Both merged manifests exclude INTERNET and disable backups. The domain has no Android imports.
+- `testDebugUnitTest assembleDebug assembleBenchmark lintDebug --max-workers=2 --offline --continue` ran 50 tests with no failures, 0 lint errors and 37 warnings. R8 warned about parsing Kotlin metadata. Both merged manifests exclude INTERNET and disable backups. The domain has no Android imports.
 - Production updates require the existing release signing key. The local benchmark APK installs under its own package.
 - Added an interactive first-run inbox, Pinned and category filters, matching widget icons, an active Glance refresh flow and one transactional read across widget sizes.
 

@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -411,12 +412,11 @@ private fun InboxWelcome(
     val c = Apple.colors
     InsetGroup {
         Column(Modifier.fillMaxWidth().padding(20.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                CategoryId.FIXED_ORDER.take(4).forEach { category ->
-                    Image(painterResource(category.widgetIconRes), null, Modifier.size(36.dp))
-                }
-            }
-            Spacer(Modifier.size(18.dp))
+            Image(
+                painterResource(R.drawable.glance_mail), null,
+                Modifier.fillMaxWidth().height(96.dp)
+            )
+            Spacer(Modifier.size(12.dp))
             Text(
                 when {
                     !accessGranted -> "Bring your alerts together"
@@ -568,8 +568,8 @@ private fun CategoryCell(row: CategoryRowModel, hidePreviews: Boolean, onClick: 
 
 @Composable
 private fun EmptyMessage(title: String, body: String) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 72.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(ImageVector.vectorResource(R.drawable.ic_inbox), null, tint = Apple.colors.tint, modifier = Modifier.size(48.dp))
+    Column(Modifier.fillMaxWidth().padding(vertical = 36.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Image(painterResource(R.drawable.glance_mail), null, Modifier.size(144.dp, 72.dp))
         Spacer(Modifier.size(12.dp))
         Text(title, style = AppleType.title, color = Apple.colors.label)
         Text(

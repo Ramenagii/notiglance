@@ -2,6 +2,9 @@ package io.github.ramenagii.notiglance.ui
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import io.github.ramenagii.notiglance.R
 import android.os.Handler
 import android.os.Looper
 import android.view.PixelCopy
@@ -46,6 +49,33 @@ class AppRenderTest {
         if (::container.isInitialized) {
             container.appScope.cancel()
             if (container.storageInitialized) container.database.close()
+        }
+    }
+
+    @Test fun brandAssets() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        fun render(id: Int, name: String, width: Int, height: Int): Bitmap {
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            val drawable = requireNotNull(context.getDrawable(id))
+            drawable.setBounds(0, 0, width, height)
+            drawable.draw(Canvas(bitmap))
+            File("build/app-renders").apply { mkdirs() }.resolve("$name.png").outputStream().use {
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+            }
+            return bitmap
+        }
+        render(R.mipmap.ic_launcher, "launcher", 432, 432)
+        render(R.drawable.glance_mark, "mark", 288, 288)
+        render(R.drawable.glance_mail, "mail", 640, 320)
+        val mono = render(R.drawable.ic_launcher_mono, "themed", 432, 432)
+        // A single-color launcher must preserve the negative space in both eyes.
+        assertEquals(0, Color.alpha(mono.getPixel(45 * 4, 53 * 4)))
+        assertEquals(0, Color.alpha(mono.getPixel(65 * 4, 53 * 4)))
+        assertEquals(255, Color.alpha(mono.getPixel(54 * 4, 53 * 4)))
+        for (y in 0 until 432) for (x in 0 until 432) {
+            if (Color.alpha(mono.getPixel(x, y)) > 0) {
+                assertTrue("Outside adaptive icon safe zone", (x-216)*(x-216) + (y-216)*(y-216) <= 132*132)
+            }
         }
     }
 
