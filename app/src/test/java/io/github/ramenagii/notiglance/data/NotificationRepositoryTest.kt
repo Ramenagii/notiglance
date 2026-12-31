@@ -10,6 +10,7 @@ import io.github.ramenagii.notiglance.domain.model.CategoryId
 import io.github.ramenagii.notiglance.domain.model.IngestOutcome
 import io.github.ramenagii.notiglance.domain.model.RawNotificationInput
 import io.github.ramenagii.notiglance.domain.model.WidgetSizeClass
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -90,6 +91,42 @@ class NotificationRepositoryTest {
     }
 
     @Test
+    fun conversationFollowsReplacementKeysAcrossIdenticalAndChangedPosts() = runBlocking {
+        val dao = db.notificationDao()
+        val original = RawNotificationInput(
+            notificationKey = "first",
+            packageName = "com.example.chat",
+            appLabel = "Chat",
+            postTimeMs = fakeNowMs,
+            title = "Same conversation",
+            text = "First message"
+        )
+        val first = repository.ingest(original) as IngestOutcome.Stored
+        repository.togglePin(original.notificationKey, true)
+        repository.acknowledgeAll()
+
+        val repost = original.copy(notificationKey = "second", postTimeMs = fakeNowMs + 1)
+        assertEquals(IngestOutcome.DeduplicatedNoChange("second"), repository.ingest(repost))
+        assertEquals(null, dao.getByKey("first"))
+        assertEquals(first.sequence, checkNotNull(dao.getByKey("second")).lastEventSequence)
+        assertEquals(0, repository.buildWidgetSnapshot(WidgetSizeClass.STANDARD).totalNewCount)
+
+        val update = original.copy(notificationKey = "third", text = "Next message", postTimeMs = fakeNowMs + 2)
+        val result = repository.ingest(update) as IngestOutcome.Stored
+        assertTrue(result.isUpdate)
+        assertEquals(1, dao.countAll())
+        repository.onNotificationRemovedFromShade("second")
+        val current = checkNotNull(dao.getByKey("third"))
+        assertTrue(current.isPinned && current.isActiveInShade)
+        assertEquals(listOf("third"), repository.observePinnedItems().first().map { it.notificationKey })
+        assertEquals(2, current.updateCount)
+        assertEquals(result.sequence, current.lastEventSequence)
+        repository.onNotificationRemovedFromShade("third")
+        assertEquals(false, dao.getByKey("third")?.isActiveInShade)
+        assertEquals(1, repository.buildWidgetSnapshot(WidgetSizeClass.STANDARD).totalNewCount)
+    }
+
+    @Test
     fun filtersOtpAndOngoingNoiseAndCountsGroupChildrenAccurately() = runBlocking {
         val otpAndNoise = SyntheticNotificationGenerator.otpAndNoiseScenario(fakeNowMs)
         val outcomes = repository.ingestBatch(otpAndNoise)
@@ -103,5 +140,37 @@ class NotificationRepositoryTest {
         val snapshot = repository.buildWidgetSnapshot(WidgetSizeClass.STANDARD)
         assertEquals(1, snapshot.totalCount) // 4 messages from same conversation compiled into 1 row, summary excluded
         assertEquals(1, snapshot.totalNewCount)
+    }
+    @Test fun widgetSizesShareOneAcknowledgmentBoundary() = runBlocking {
+        repository.ingestBatch(SyntheticNotificationGenerator.mediumVolumeScenario(fakeNowMs))
+        val settings = io.github.ramenagii.notiglance.domain.model.UserSettings()
+        val status = io.github.ramenagii.notiglance.domain.model.ListenerStatus.CONNECTED
+        val before = repository.buildWidgetSnapshots(settings, status)
+        assertEquals(WidgetSizeClass.entries.toSet(), before.keys)
+        val count = before.values.first().totalNewCount
+        assertTrue(count > 0 && before.values.all { it.totalNewCount == count })
+        repository.acknowledgeAll()
+        val after = repository.buildWidgetSnapshots(settings, status)
+        assertTrue(after.values.all { it.totalNewCount == 0 && it.totalCount == count })
+    }
+
+    @Test fun privacyPreservesCountsAndLimitsSearchToAppNames() = runBlocking {
+        val input = RawNotificationInput("first", "shop.sample", "Corner Shop", fakeNowMs,
+            title = "Private order", text = "Save 30% today")
+        repository.ingest(input)
+        repository.ingest(input.copy(notificationKey = "two", title = "Receipt", text = "Thanks"))
+        assertEquals(1, repository.searchItems("%").first().size)
+        assertEquals(0, repository.searchItems("_").first().size)
+        assertEquals(0, repository.searchItems("order", appOnly = true).first().size)
+        assertEquals(2, repository.searchItems("SHOP", appOnly = true).first().size)
+        val snapshots = repository.buildWidgetSnapshots(
+            repository.settingsFlow.first().copy(hideWidgetPreviews = true),
+            io.github.ramenagii.notiglance.domain.model.ListenerStatus.CONNECTED
+        )
+        assertTrue(snapshots.values.all { it.totalCount == 2 && it.totalNewCount == 2 })
+        assertTrue(snapshots.values.all { it.categories.all { row -> row.previewLines.isEmpty() } })
+        repository.setAppHidden(input.packageName, true)
+        assertEquals(IngestOutcome.IgnoredHiddenApp, repository.ingest(input))
+        assertTrue(repository.searchItems("").first().isEmpty())
     }
 }

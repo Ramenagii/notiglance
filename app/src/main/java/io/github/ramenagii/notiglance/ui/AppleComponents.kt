@@ -1,6 +1,9 @@
 package io.github.ramenagii.notiglance.ui
 
 import android.os.Build
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -36,7 +39,9 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -45,7 +50,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -96,17 +101,18 @@ fun <T> appleSpring() = spring<T>(dampingRatio = Spring.DampingRatioNoBouncy, st
 // ---- Glass ----------------------------------------------------------------------------------
 
 /** Holds the scrolling content that floating glass controls blur. */
-class GlassBackdrop internal constructor(internal val layer: GraphicsLayer) {
+class GlassBackdrop internal constructor(internal val layer: GraphicsLayer?) {
     internal var origin by mutableStateOf(Offset.Zero)
 }
 
 @Composable
 fun rememberGlassBackdrop(): GlassBackdrop {
-    val layer = rememberGraphicsLayer()
+    val supportsBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && LocalView.current.isHardwareAccelerated
+    val layer = if (supportsBlur) rememberGraphicsLayer() else null
     return remember(layer) { GlassBackdrop(layer) }
 }
 
-fun Modifier.glassSource(backdrop: GlassBackdrop): Modifier = this
+fun Modifier.glassSource(backdrop: GlassBackdrop): Modifier = if (backdrop.layer == null) this else this
     .onGloballyPositioned { backdrop.origin = it.positionInRoot() }
     .drawWithContent {
         backdrop.layer.record { this@drawWithContent.drawContent() }
@@ -119,17 +125,18 @@ fun Modifier.glass(backdrop: GlassBackdrop, shape: Shape): Modifier {
     val c = Apple.colors
     val rim = Brush.verticalGradient(listOf(c.glassRimTop, c.glassRimBottom))
     val lifted = this.shadow(if (c.isDark) 0.dp else 6.dp, shape, clip = true, ambientColor = Color(0x33000000), spotColor = Color(0x33000000))
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+    if (backdrop.layer == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
         return lifted.background(c.glassFallback).border(1.dp, rim, shape)
     }
     val blurLayer = rememberGraphicsLayer()
+    val radius = with(LocalDensity.current) { 18.dp.toPx() }
+    val blur = remember(radius) { BlurEffect(radius, radius, TileMode.Clamp) }
     var position by remember { mutableStateOf(Offset.Zero) }
     return lifted
         .onGloballyPositioned { position = it.positionInRoot() }
         .drawBehind {
             val shift = backdrop.origin - position
-            val radius = 18.dp.toPx()
-            blurLayer.renderEffect = BlurEffect(radius, radius, TileMode.Clamp)
+            blurLayer.renderEffect = blur
             blurLayer.record {
                 drawRect(c.background)
                 translate(shift.x, shift.y) { drawLayer(backdrop.layer) }
@@ -168,8 +175,8 @@ fun PressableBox(
     Box(
         modifier = Modifier
             .scale(scale)
-            .then(modifier)
-            .clickable(interaction, indication = null, role = Role.Button, onClick = onClick),
+            .clickable(interaction, indication = null, role = Role.Button, onClick = onClick)
+            .then(modifier),
         contentAlignment = Alignment.Center,
         content = content
     )
@@ -206,12 +213,12 @@ fun AppleScreen(
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.(GlassBackdrop) -> Unit = {},
     bottomBar: (@Composable (GlassBackdrop) -> Unit)? = null,
+    listState: LazyListState = rememberLazyListState(),
     content: LazyListScope.() -> Unit
 ) {
     val c = Apple.colors
     val backdrop = rememberGlassBackdrop()
-    val listState = rememberLazyListState()
-    val collapsed by remember {
+    val collapsed by remember(listState) {
         derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 90 }
     }
     val barTitleAlpha by animateFloatAsState(if (collapsed) 1f else 0f, appleSpring(), label = "barTitle")
@@ -221,7 +228,7 @@ fun AppleScreen(
     Box(Modifier.fillMaxSize().background(c.background)) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize().glassSource(backdrop).background(c.background),
+            modifier = Modifier.fillMaxSize().imePadding().glassSource(backdrop).background(c.background),
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
@@ -254,7 +261,7 @@ fun AppleScreen(
         Box(Modifier.fillMaxWidth().padding(top = top + 4.dp, start = 16.dp, end = 16.dp).height(48.dp)) {
             if (onBack != null) {
                 Box(Modifier.align(Alignment.CenterStart)) {
-                    GlassIconButton(backdrop, Icons.AutoMirrored.Rounded.ArrowBackIos, "Back", onBack)
+                    GlassIconButton(backdrop, Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack)
                 }
             }
             if (barTitleAlpha > 0.01f) {
@@ -424,7 +431,7 @@ fun ToggleRow(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Uni
         Box(Modifier.size(51.dp, 31.dp).clip(CircleShape).background(track)) {
             Box(
                 Modifier
-                    .offset(x = x, y = 2.dp)
+                    .offset { IntOffset(x.roundToPx(), 2.dp.roundToPx()) }
                     .size(27.dp)
                     .shadow(2.dp, CircleShape)
                     .background(Color.White, CircleShape)
@@ -450,7 +457,7 @@ fun <T> SegmentedControl(
         val x by animateDpAsState(segment * index, appleSpring(), label = "segment")
         Box(
             Modifier
-                .offset(x = x)
+                .offset { IntOffset(x.roundToPx(), 0) }
                 .width(segment)
                 .fillMaxHeight()
                 .shadow(1.dp, CircleShape)

@@ -15,6 +15,8 @@ class PendingIntentCache {
     fun put(notificationKey: String, pendingIntent: PendingIntent?) {
         if (pendingIntent != null) {
             intents[notificationKey] = pendingIntent
+        } else {
+            intents.remove(notificationKey)
         }
     }
 

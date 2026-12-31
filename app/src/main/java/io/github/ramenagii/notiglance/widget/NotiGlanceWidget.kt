@@ -45,14 +45,23 @@ import io.github.ramenagii.notiglance.domain.model.WidgetOverviewSnapshot
 import io.github.ramenagii.notiglance.domain.model.WidgetSizeClass
 import io.github.ramenagii.notiglance.service.NotiGlanceNotificationListenerService
 import io.github.ramenagii.notiglance.ui.MainActivity
-import java.text.SimpleDateFormat
+import android.text.format.DateFormat
+import android.text.format.DateUtils
+import androidx.compose.runtime.collectAsState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import java.util.Date
-import java.util.Locale
+
 
 class NotiGlanceWidget : GlanceAppWidget() {
 
     companion object {
-        private val SIZES = listOf(110, 160, 210, 260, 310, 360).map { DpSize(180.dp, it.dp) }.toSet()
+        private val SIZES = listOf(180, 280).flatMap { width ->
+            listOf(110, 160, 210, 260, 310, 360).map { DpSize(width.dp, it.dp) }
+        }.toSet()
 
         fun sizeClassFor(size: DpSize): WidgetSizeClass = when {
             size.height < 170.dp -> WidgetSizeClass.COMPACT
@@ -64,43 +73,24 @@ class NotiGlanceWidget : GlanceAppWidget() {
     override val sizeMode: SizeMode = SizeMode.Responsive(SIZES)
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val app = context.applicationContext as NotiGlanceApplication
-        val settings = app.container.settingsStore.getCurrent()
-        val accessGranted = NotiGlanceNotificationListenerService.isNotificationAccessEnabled(context)
-        val effectiveStatus = if (!accessGranted) {
-            ListenerStatus.PERMISSION_MISSING
-        } else {
-            app.container.repository.listenerStatus.value
-        }
+        val container = (context.applicationContext as NotiGlanceApplication).container
+        coroutineScope {
+            // Observe refreshes even while Glance holds an active composition.
+            val state = container.widgetRevision.map {
+                val settings = container.settingsStore.getCurrent()
+                val status = if (NotiGlanceNotificationListenerService.isNotificationAccessEnabled(context)) {
+                    container.repository.listenerStatus.value
+                } else ListenerStatus.PERMISSION_MISSING
+                settings.widgetThemeMode to container.repository.buildWidgetSnapshots(settings, status)
+            }.flowOn(Dispatchers.IO).stateIn(this)
 
-        val compactSnapshot = app.container.repository.buildWidgetSnapshot(
-            sizeClass = WidgetSizeClass.COMPACT,
-            listenerStatusOverride = effectiveStatus
-        )
-        val standardSnapshot = app.container.repository.buildWidgetSnapshot(
-            sizeClass = WidgetSizeClass.STANDARD,
-            listenerStatusOverride = effectiveStatus
-        )
-        val expandedSnapshot = app.container.repository.buildWidgetSnapshot(
-            sizeClass = WidgetSizeClass.EXPANDED,
-            listenerStatusOverride = effectiveStatus
-        )
-
-        provideContent {
-            val size = LocalSize.current
-            val sizeClass = sizeClassFor(size)
-            val snapshot = when (sizeClass) {
-                WidgetSizeClass.COMPACT -> compactSnapshot
-                WidgetSizeClass.STANDARD -> standardSnapshot
-                WidgetSizeClass.EXPANDED -> expandedSnapshot
+            provideContent {
+                val (theme, snapshots) = state.collectAsState().value
+                val size = LocalSize.current
+                val sizeClass = sizeClassFor(size)
+                WidgetSurface(context, snapshots.getValue(sizeClass), resolveWidgetThemeTokens(theme),
+                    size.height.value, sizeClass == WidgetSizeClass.COMPACT)
             }
-            WidgetSurface(
-                context = context,
-                snapshot = snapshot,
-                tokens = resolveWidgetThemeTokens(settings.widgetThemeMode),
-                heightDp = size.height.value,
-                compact = sizeClass == WidgetSizeClass.COMPACT
-            )
         }
     }
 }
@@ -130,19 +120,41 @@ internal fun WidgetSurface(
                 .fillMaxSize()
                 .background(tokens.surface)
                 .cornerRadius(23.dp)
-                .padding(horizontal = 14.dp, vertical = if (compact) 9.dp else 12.dp)
+                .padding(horizontal = if (compact) 10.dp else 14.dp, vertical = (WidgetRowFit.VERTICAL_INSET - 1).dp)
         ) {
             when {
                 snapshot.listenerStatus == ListenerStatus.PERMISSION_MISSING ->
                     Message(context, tokens, "Notification access is off", "Tap to turn it on")
 
+                snapshot.categories.isEmpty() && snapshot.listenerStatus == ListenerStatus.DISCONNECTED ->
+                    Message(context, tokens, "Updates paused", "Tap to check access")
+
                 snapshot.categories.isEmpty() ->
                     Message(context, tokens, "All clear", "No notifications saved")
 
                 else -> {
-                    Header(context, snapshot, tokens, compact)
-                    Spacer(GlanceModifier.height(if (compact) 2.dp else 6.dp))
-                    Rows(context, snapshot, tokens, heightDp, compact)
+                    val fit = WidgetRowFit.compute(
+                        LocalSize.current.width.value, heightDp, snapshot.categories.size,
+                        snapshot.categories.any { it.previewLines.isNotEmpty() },
+                        context.resources.configuration.fontScale
+                    )
+                    val shown = snapshot.categories.take(fit.rows)
+                    Header(context, snapshot, tokens,
+                        snapshot.totalCount - shown.sumOf { it.totalCount },
+                        snapshot.totalNewCount - shown.sumOf { it.newCount })
+                    if (fit.columns == 2) {
+                        shown.chunked(2).forEach { pair ->
+                            Row(GlanceModifier.fillMaxWidth()) {
+                                pair.forEach { row ->
+                                    CategoryRow(context, row, tokens, fit, GlanceModifier.defaultWeight())
+                                }
+                            }
+                        }
+                    } else {
+                        shown.forEach { row ->
+                            CategoryRow(context, row, tokens, fit, GlanceModifier.fillMaxWidth())
+                        }
+                    }
                 }
             }
         }
@@ -150,84 +162,66 @@ internal fun WidgetSurface(
 }
 
 @Composable
-private fun Rows(
+private fun Header(
     context: Context,
     snapshot: WidgetOverviewSnapshot,
     tokens: WidgetThemeTokens,
-    heightDp: Float,
-    compact: Boolean
+    more: Int,
+    newMore: Int
 ) {
-    val fit = WidgetRowFit.compute(
-        heightDp = heightDp,
-        categories = snapshot.categories.size,
-        hasHiddenCategories = snapshot.overflowCount > 0,
-        compact = compact,
-        fontScale = context.resources.configuration.fontScale
-    )
-    val shown = snapshot.categories.take(fit.rows)
-    val hidden = snapshot.categories.drop(fit.rows)
-    val withSecondLine = shown.filter { it.previewLines.size > 1 }.take(fit.extraLines).map { it.category }
-
-    shown.forEach { row ->
-        CategoryRow(context, row, tokens, compact, row.category in withSecondLine)
-    }
-    if (fit.showOverflow) {
-        val count = snapshot.overflowCount + hidden.sumOf { it.totalCount }
-        val newCount = snapshot.overflowNewCount + hidden.sumOf { it.newCount }
-        Text(
-            text = if (newCount > 0) "$count more, $newCount new" else "$count more",
-            style = style(tokens.secondaryLabel, 12),
-            maxLines = 1,
-            modifier = GlanceModifier
-                .fillMaxWidth()
-                .clickable(actionStartActivity(openApp(context)))
-                .padding(start = 16.dp)
-        )
-    }
-}
-
-@Composable
-private fun Header(context: Context, snapshot: WidgetOverviewSnapshot, tokens: WidgetThemeTokens, compact: Boolean) {
-    val height = if (compact) 28.dp else 32.dp
+    val scale = context.resources.configuration.fontScale
+    val narrow = LocalSize.current.width < 280.dp || scale > 1.25f
+    val paused = snapshot.listenerStatus == ListenerStatus.DISCONNECTED
     val hasNew = snapshot.totalNewCount > 0
-    val ackTime = snapshot.globalAckWallTimeMs.takeIf { it > 0L }?.let(::formatTime)
-    val meta = when {
-        hasNew && ackTime != null -> "since $ackTime"
-        hasNew -> ""
-        else -> "${formatCount(snapshot.totalCount)} saved"
+    val title = when {
+        paused -> "Paused"
+        hasNew -> "${formatCount(snapshot.totalNewCount)} new"
+        else -> "Caught up"
     }
-    Row(
-        modifier = GlanceModifier.fillMaxWidth().height(height),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Row(
-            modifier = GlanceModifier.defaultWeight().clickable(actionStartActivity(openApp(context))),
+    val subtitle = when {
+        paused -> "Check access"
+        more > 0 && newMore > 0 && !narrow -> "$more more · $newMore new"
+        more > 0 -> "$more more"
+        hasNew && snapshot.globalAckWallTimeMs > 0L -> "Since ${formatTime(context, snapshot.globalAckWallTimeMs)}"
+        else -> "${snapshot.totalCount} saved"
+    }
+    val spoken = buildString {
+        append("Open inbox. $title. ${snapshot.totalCount} saved.")
+        if (more > 0) append(" $more more notifications, $newMore new.")
+        if (paused) append(" Updates paused. Check notification access.")
+    }
+    Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(
+            modifier = GlanceModifier.defaultWeight().height(WidgetRowFit.TARGET.dp)
+                .semantics { contentDescription = spoken }
+                .clickable(actionStartActivity(openApp(context))),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = if (hasNew) "${formatCount(snapshot.totalNewCount)} new" else "Caught up",
-                style = style(tokens.label, 18, FontWeight.Bold),
-                maxLines = 1
-            )
-            if (meta.isNotEmpty()) {
-                Spacer(GlanceModifier.width(8.dp))
-                Text(text = meta, style = style(tokens.secondaryLabel, 12), maxLines = 1)
-            }
+            Text(title, style = style(tokens.label, if (narrow) 16 else 18, FontWeight.Bold), maxLines = 1)
+            if (scale <= 1.1f) Text(subtitle, style = style(tokens.secondaryLabel, 12), maxLines = 1)
         }
         if (hasNew) {
+            val target = GlanceModifier.height(WidgetRowFit.TARGET.dp)
             Box(
-                modifier = GlanceModifier
-                    .height(height)
-                    // A drawable, because cornerRadius() is ignored before Android 12
-                    .background(ImageProvider(R.drawable.widget_pill), colorFilter = ColorFilter.tint(tokens.tint))
+                modifier = (if (narrow) target.width(WidgetRowFit.TARGET.dp) else target)
                     .semantics {
                         contentDescription = "Caught up. Clears ${snapshot.totalNewCount} new markers, keeps notifications"
                     }
-                    .clickable(actionRunCallback<CaughtUpActionCallback>())
-                    .padding(horizontal = 12.dp),
+                    .clickable(actionRunCallback<CaughtUpActionCallback>()),
                 contentAlignment = Alignment.Center
             ) {
-                Text(text = "Caught up", style = style(tokens.onTint, 13, FontWeight.Medium), maxLines = 1)
+                val pill = GlanceModifier.height(if (scale > 1.25f) 44.dp else 34.dp)
+                    .background(ImageProvider(R.drawable.widget_pill), colorFilter = ColorFilter.tint(tokens.tint))
+                Box(
+                    modifier = if (narrow) pill.width(44.dp) else pill.padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (narrow) "✓" else "Caught up",
+                        style = style(tokens.onTint, if (narrow) 16 else 13, FontWeight.Medium),
+                        maxLines = 1
+                    )
+                }
             }
         }
     }
@@ -238,69 +232,56 @@ private fun CategoryRow(
     context: Context,
     row: CategoryRowModel,
     tokens: WidgetThemeTokens,
-    compact: Boolean,
-    showSecondLine: Boolean
+    fit: WidgetRowFit,
+    modifier: GlanceModifier
 ) {
-    val summary = row.previewLines.firstOrNull().orEmpty()
+    val scale = context.resources.configuration.fontScale
+    val narrow = LocalSize.current.width < 280.dp
+    val previews = if (fit.showPreview) row.previewLines.take(if (fit.extraLines > 0) 2 else 1) else emptyList()
     val spoken = buildString {
-        append("${row.category.displayName}: ${row.totalCount} saved")
+        append("${row.category.displayName}. ${row.totalCount} saved")
         if (row.hasNew) append(", ${row.newCount} new")
-        if (summary.isNotBlank()) append(". $summary")
+        previews.filter { it.isNotBlank() }.forEach { append(". $it") }
     }
-    val nameStyle = style(tokens.label, if (compact) 13 else 14, if (row.hasNew) FontWeight.Bold else FontWeight.Medium)
-
-    Column(
-        modifier = GlanceModifier
-            .fillMaxWidth()
+    val grid = fit.columns == 2
+    val showIcon = if (grid) row.totalCount < 100 else !narrow || scale <= 1f
+    Row(
+        modifier = modifier.height(fit.height.dp)
             .semantics { contentDescription = spoken }
             .clickable(actionStartActivity(openApp(context, row)))
-            .padding(vertical = if (compact) 1.dp else 2.dp)
+            .padding(horizontal = if (grid) 3.dp else 0.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            if (row.hasNew) {
-                Image(
-                    provider = ImageProvider(R.drawable.widget_unread_dot),
-                    contentDescription = null,
-                    colorFilter = ColorFilter.tint(tokens.tint),
-                    modifier = GlanceModifier.size(8.dp)
-                )
-            } else {
-                Spacer(GlanceModifier.width(8.dp))
-            }
-            Spacer(GlanceModifier.width(8.dp))
-            if (compact) {
-                Text(text = row.category.displayName, style = nameStyle, maxLines = 1)
-                Spacer(GlanceModifier.width(8.dp))
-                Text(
-                    text = summary,
-                    style = style(tokens.secondaryLabel, 13),
-                    maxLines = 1,
-                    modifier = GlanceModifier.defaultWeight()
-                )
-            } else {
-                Text(
-                    text = row.category.displayName,
-                    style = nameStyle,
-                    maxLines = 1,
-                    modifier = GlanceModifier.defaultWeight()
-                )
-            }
-            Spacer(GlanceModifier.width(8.dp))
+        if (showIcon) {
+            Image(
+                provider = ImageProvider(row.category.widgetIconRes),
+                contentDescription = null,
+                modifier = GlanceModifier.size(if (grid) 18.dp else if (narrow) 22.dp else 30.dp)
+            )
+            Spacer(GlanceModifier.width(if (grid) 5.dp else 8.dp))
+        }
+        Column(modifier = GlanceModifier.defaultWeight()) {
             Text(
-                text = if (row.hasNew) "${formatCount(row.newCount)} new" else formatCount(row.totalCount),
-                style = style(tokens.secondaryLabel, 12),
+                text = row.category.displayName,
+                style = style(tokens.label, if (grid) 12 else 14, if (row.hasNew) FontWeight.Bold else FontWeight.Medium),
                 maxLines = 1
             )
-        }
-        if (!compact) {
-            row.previewLines.take(if (showSecondLine) 2 else 1).forEach { line ->
-                Text(
-                    text = line,
-                    style = style(tokens.secondaryLabel, 13),
-                    maxLines = 1,
-                    modifier = GlanceModifier.fillMaxWidth().padding(start = 16.dp)
-                )
+            previews.forEach { line ->
+                Text(line, style = style(tokens.secondaryLabel, 13), maxLines = 1, modifier = GlanceModifier.fillMaxWidth())
             }
+        }
+        Spacer(GlanceModifier.width(if (grid) 3.dp else 6.dp))
+        if (row.hasNew) {
+            Box(
+                modifier = GlanceModifier
+                    .background(ImageProvider(R.drawable.widget_pill), colorFilter = ColorFilter.tint(tokens.tint))
+                    .padding(horizontal = if (grid) 4.dp else 6.dp, vertical = 2.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("+${formatCount(row.newCount)}", style = style(tokens.onTint, 12, FontWeight.Bold), maxLines = 1)
+            }
+        } else {
+            Text(formatCount(row.totalCount), style = style(tokens.secondaryLabel, 13), maxLines = 1)
         }
     }
 }
@@ -317,7 +298,9 @@ private fun Message(context: Context, tokens: WidgetThemeTokens, title: String, 
     }
 }
 
-private fun formatCount(count: Int): String = if (count > 999) "999+" else count.toString()
+private fun formatCount(count: Int): String = if (count > 999) "${count / 1000}k" else count.toString()
 
-private fun formatTime(epochMs: Long): String =
-    SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(epochMs))
+private fun formatTime(context: Context, epochMs: Long): String {
+    val formatter = if (DateUtils.isToday(epochMs)) DateFormat.getTimeFormat(context) else DateFormat.getDateFormat(context)
+    return formatter.format(Date(epochMs))
+}

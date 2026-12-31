@@ -137,7 +137,9 @@ data class UserSettings(
     val overviewHorizonHours: Int = 24,
     val hideSensitiveOtp: Boolean = true,
     val filterOngoingNoise: Boolean = true,
-    val widgetThemeMode: WidgetThemeMode = WidgetThemeMode.SYSTEM
+    val widgetThemeMode: WidgetThemeMode = WidgetThemeMode.SYSTEM,
+    val dismissAfterSavingSinceMs: Long? = null,
+    val hideWidgetPreviews: Boolean = false
 )
 
 data class ClassificationResult(

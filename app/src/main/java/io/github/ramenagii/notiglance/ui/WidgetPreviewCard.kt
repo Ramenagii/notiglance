@@ -1,6 +1,7 @@
 package io.github.ramenagii.notiglance.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -24,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -31,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.ramenagii.notiglance.domain.model.CategoryId
 import io.github.ramenagii.notiglance.domain.model.WidgetThemeMode
+import io.github.ramenagii.notiglance.widget.widgetIconRes
 import io.github.ramenagii.notiglance.widget.DarkWidgetPalette
 import io.github.ramenagii.notiglance.widget.LightWidgetPalette
 
@@ -41,12 +44,16 @@ data class WidgetPreviewRow(
     val previewLine: String
 )
 
-val DefaultDemoPreviewRows: List<WidgetPreviewRow> = listOf(
-    WidgetPreviewRow(CategoryId.PEOPLE, 6, 5, "Anna, Josh · \"Dinner at 7?\""),
-    WidgetPreviewRow(CategoryId.WORK, 4, 4, "Slack · Meeting moved to 3 PM"),
-    WidgetPreviewRow(CategoryId.MONEY, 2, 2, "GCash · +₱2,500 from Josh"),
-    WidgetPreviewRow(CategoryId.DELIVERIES, 3, 3, "Shopee · Arriving nearby")
+internal val demoAlerts = linkedMapOf(
+    CategoryId.PEOPLE to listOf("Anna · Dinner at 7?", "Josh · I’ll book a table", "Sam · Sent a photo", "Lea · See you there"),
+    CategoryId.WORK to listOf("Slack · Meeting moved to 3 PM", "Gmail · Project notes", "Teams · New invitation"),
+    CategoryId.MONEY to listOf("GCash · +₱2,500 from Josh", "Maya · Payment received"),
+    CategoryId.DELIVERIES to listOf("Shopee · Arriving nearby", "Grab · Order confirmed", "Lazada · Parcel shipped")
 )
+
+val DefaultDemoPreviewRows = demoAlerts.map { (category, messages) ->
+    WidgetPreviewRow(category, messages.size, messages.size, messages.first())
+}
 
 /** The home screen widget drawn over a sample wallpaper, so its translucency is visible. */
 @Composable
@@ -56,6 +63,7 @@ fun WidgetPreviewCard(
     rows: List<WidgetPreviewRow> = DefaultDemoPreviewRows,
     isCaughtUp: Boolean = false,
     compact: Boolean = false,
+    hidePreviews: Boolean = false,
     onCaughtUpClick: (() -> Unit)? = null
 ) {
     val dark = when (themeMode) {
@@ -67,7 +75,8 @@ fun WidgetPreviewCard(
     val surface by animateColorAsState(palette.surface, appleSpring(), label = "surface")
     val label by animateColorAsState(palette.label, appleSpring(), label = "label")
     val secondary by animateColorAsState(palette.secondaryLabel, appleSpring(), label = "secondary")
-    val totalNew = if (isCaughtUp) 0 else rows.sumOf { it.newCount }
+    val visibleRows = if (compact) rows.take(2) else rows
+    val totalNew = if (isCaughtUp) 0 else visibleRows.sumOf { it.newCount }
     val shape = RoundedCornerShape(24.dp)
 
     Box(
@@ -89,22 +98,22 @@ fun WidgetPreviewCard(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 32.dp),
+                Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    if (isCaughtUp) "Caught up" else "$totalNew new",
-                    style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.3).sp),
-                    color = label
-                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (isCaughtUp) "Caught up" else "$totalNew new",
+                        style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold),
+                        color = label
+                    )
+                    Text(
+                        "${visibleRows.sumOf { it.totalCount }} saved",
+                        style = TextStyle(fontSize = 12.sp),
+                        color = secondary
+                    )
+                }
                 Spacer(Modifier.width(8.dp))
-                Text(
-                    if (isCaughtUp) "${rows.sumOf { it.totalCount }} saved" else "since 9:15 AM",
-                    style = TextStyle(fontSize = 12.sp),
-                    color = secondary,
-                    maxLines = 1,
-                    modifier = Modifier.weight(1f)
-                )
                 if (!isCaughtUp) {
                     val pill = Modifier
                         .clip(CircleShape)
@@ -118,20 +127,21 @@ fun WidgetPreviewCard(
                         )
                     }
                     if (onCaughtUpClick != null) {
-                        PressableBox(onClick = onCaughtUpClick, modifier = pill) { pillText() }
+                        PressableBox(onClick = onCaughtUpClick, modifier = Modifier.heightIn(min = 48.dp)) {
+                            Box(pill) { pillText() }
+                        }
                     } else {
                         Box(pill) { pillText() }
                     }
                 }
             }
-            (if (compact) rows.take(2) else rows).forEach { row ->
+            visibleRows.forEach { row ->
                 val hasNew = !isCaughtUp && row.newCount > 0
-                Row(Modifier.fillMaxWidth()) {
-                    Box(
-                        Modifier
-                            .padding(top = 6.dp)
-                            .size(8.dp)
-                            .background(if (hasNew) palette.tint else Color.Transparent, CircleShape)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Image(
+                        painter = painterResource(row.category.widgetIconRes),
+                        contentDescription = null,
+                        modifier = Modifier.size(30.dp)
                     )
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
@@ -144,7 +154,7 @@ fun WidgetPreviewCard(
                             ),
                             color = label
                         )
-                        Text(
+                        if (!hidePreviews) Text(
                             row.previewLine,
                             style = TextStyle(fontSize = 13.sp, lineHeight = 17.sp),
                             color = secondary,
@@ -152,10 +162,18 @@ fun WidgetPreviewCard(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                    Spacer(Modifier.width(6.dp))
                     Text(
-                        if (hasNew) "${row.newCount} new" else "${row.totalCount}",
-                        style = TextStyle(fontSize = 12.sp, lineHeight = 19.sp),
-                        color = secondary
+                        if (hasNew) "+${row.newCount}" else row.totalCount.toString(),
+                        style = TextStyle(
+                            fontSize = 12.sp,
+                            lineHeight = 19.sp,
+                            fontWeight = if (hasNew) FontWeight.Bold else FontWeight.Normal
+                        ),
+                        color = if (hasNew) palette.onTint else secondary,
+                        modifier = if (hasNew) Modifier
+                            .background(palette.tint, CircleShape)
+                            .padding(horizontal = 6.dp) else Modifier
                     )
                 }
             }

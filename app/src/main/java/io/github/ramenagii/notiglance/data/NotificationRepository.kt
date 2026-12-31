@@ -21,6 +21,10 @@ import io.github.ramenagii.notiglance.domain.model.RawNotificationInput
 import io.github.ramenagii.notiglance.domain.model.UserSettings
 import io.github.ramenagii.notiglance.domain.model.WidgetOverviewSnapshot
 import io.github.ramenagii.notiglance.domain.model.WidgetSizeClass
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -30,14 +34,21 @@ import kotlinx.coroutines.flow.map
 import java.util.concurrent.TimeUnit
 
 class NotificationRepository(
-    private val db: NotiGlanceDatabase,
+    database: Lazy<NotiGlanceDatabase>,
     private val settingsStore: SettingsStore,
     private val clockMs: () -> Long = { System.currentTimeMillis() }
 ) {
-    private val notificationDao = db.notificationDao()
-    private val ackStateDao = db.ackStateDao()
-    private val appRuleDao = db.appRuleDao()
-    private val sequenceDao = db.sequenceDao()
+    constructor(
+        db: NotiGlanceDatabase,
+        settingsStore: SettingsStore,
+        clockMs: () -> Long = { System.currentTimeMillis() }
+    ) : this(lazyOf(db), settingsStore, clockMs)
+
+    private val db by database
+    private val notificationDao by lazy { db.notificationDao() }
+    private val ackStateDao by lazy { db.ackStateDao() }
+    private val appRuleDao by lazy { db.appRuleDao() }
+    private val sequenceDao by lazy { db.sequenceDao() }
 
     private val _listenerStatus = MutableStateFlow(ListenerStatus.DISCONNECTED)
     val listenerStatus: StateFlow<ListenerStatus> = _listenerStatus.asStateFlow()
@@ -51,10 +62,15 @@ class NotificationRepository(
 
     val settingsFlow: Flow<UserSettings> = settingsStore.settingsFlow
 
-    fun observeAppRules(): Flow<List<AppRule>> =
-        appRuleDao.observeAll().map { list -> list.map { it.toDomain() } }
+    // Defer even the first DAO lookup until collection, off the main thread.
+    private fun <T> observeStorage(query: () -> Flow<T>): Flow<T> =
+        flow { emitAll(query()) }.flowOn(Dispatchers.IO)
 
-    fun observeAckStates(): Flow<Pair<AckStateEntity, Map<CategoryId, Long>>> =
+    fun observeAppRules(): Flow<List<AppRule>> = observeStorage {
+        appRuleDao.observeAll().map { list -> list.map { it.toDomain() } }
+    }
+
+    fun observeAckStates(): Flow<Pair<AckStateEntity, Map<CategoryId, Long>>> = observeStorage {
         ackStateDao.observeAll().map { rows ->
             val global = rows.firstOrNull { it.scopeKey == AckStateEntity.GLOBAL_SCOPE }
                 ?: AckStateEntity(AckStateEntity.GLOBAL_SCOPE, 0L, 0L)
@@ -65,13 +81,14 @@ class NotificationRepository(
                 }
             global to perCategory
         }
+    }
 
     fun observeOverviewSnapshot(
         sizeClass: WidgetSizeClass = WidgetSizeClass.EXPANDED
-    ): Flow<WidgetOverviewSnapshot> {
+    ): Flow<WidgetOverviewSnapshot> = observeStorage {
         val now = clockMs()
         val horizonCutoff = now - TimeUnit.HOURS.toMillis(24)
-        return combine(
+        combine(
             notificationDao.observeOverviewRecords(horizonCutoff),
             observeAckStates(),
             listenerStatus
@@ -91,15 +108,21 @@ class NotificationRepository(
         }
     }
 
-    fun observeCategoryItems(category: CategoryId): Flow<List<NotificationItem>> =
+    fun observeCategoryItems(category: CategoryId): Flow<List<NotificationItem>> = observeStorage {
         notificationDao.observeByCategory(category.name).map { list ->
             NotificationNormalizer.filterRedundantGroupSummaries(list.map { it.toDomain() })
         }
+    }
 
-    fun searchItems(query: String): Flow<List<NotificationItem>> =
-        notificationDao.search(query.trim()).map { list ->
+    fun observePinnedItems(): Flow<List<NotificationItem>> = observeStorage {
+        notificationDao.observePinned().map { rows -> rows.map { it.toDomain() } }
+    }
+
+    fun searchItems(query: String, appOnly: Boolean = false): Flow<List<NotificationItem>> = observeStorage {
+        notificationDao.search(query.trim(), appOnly = appOnly).map { list ->
             NotificationNormalizer.filterRedundantGroupSummaries(list.map { it.toDomain() })
         }
+    }
 
     suspend fun ingest(input: RawNotificationInput): IngestOutcome {
         val settings = settingsStore.getCurrent()
@@ -122,11 +145,6 @@ class NotificationRepository(
             return IngestOutcome.IgnoredEmpty
         }
 
-        val rule = appRuleDao.getRule(input.packageName)?.toDomain()
-        if (rule?.isHidden == true) {
-            return IngestOutcome.IgnoredHiddenApp
-        }
-
         if (settings.hideSensitiveOtp &&
             OtpDetector.isSensitiveOtp(input.title, input.text, input.isRedactedSensitive)
         ) {
@@ -141,14 +159,25 @@ class NotificationRepository(
             senderName = input.senderName
         )
         val conversationKey = NotificationNormalizer.computeConversationKey(input)
-        val classification = NotificationClassifier.classify(input, rule)
 
         return db.withTransaction {
-            val existing = notificationDao.getByKey(input.notificationKey)
+            // Serialize with hide/delete and recategorization so a delayed post cannot
+            // resurrect hidden content after the user has cleared an app's history.
+            val rule = appRuleDao.getRule(input.packageName)?.toDomain()
+            if (rule?.isHidden == true) return@withTransaction IngestOutcome.IgnoredHiddenApp
+            val classification = NotificationClassifier.classify(input, rule)
+            val matched = notificationDao.getByKey(input.notificationKey)
                 ?: if (!input.isGroupSummary) notificationDao.getLatestByConversationKey(conversationKey) else null
+            // A conversation can move to a new Android key. Keep its history and pin, but
+            // follow the latest key for taps and shade removals, including identical reposts.
+            val keyChanged = matched != null && matched.notificationKey != input.notificationKey
+            val existing = if (matched != null && keyChanged) {
+                notificationDao.deleteByKey(matched.notificationKey)
+                matched.copy(notificationKey = input.notificationKey, groupKey = input.groupKey)
+            } else matched
             if (existing != null && existing.contentHash == contentHash) {
                 // Identical re-post: refresh shade active flag without bumping sequence (no false "+1 new")
-                if (!existing.isActiveInShade) {
+                if (keyChanged || !existing.isActiveInShade) {
                     notificationDao.upsert(existing.copy(isActiveInShade = true))
                 }
                 return@withTransaction IngestOutcome.DeduplicatedNoChange(existing.notificationKey)
@@ -268,30 +297,44 @@ class NotificationRepository(
     suspend fun buildWidgetSnapshot(
         sizeClass: WidgetSizeClass,
         listenerStatusOverride: ListenerStatus? = null
-    ): WidgetOverviewSnapshot {
-        val settings = settingsStore.getCurrent()
+    ): WidgetOverviewSnapshot = buildWidgetSnapshots(
+        settingsStore.getCurrent(), listenerStatusOverride ?: listenerStatus.value, listOf(sizeClass)
+    ).getValue(sizeClass)
+
+    // Read records and acknowledgments once so all launcher sizes agree during a burst.
+    suspend fun buildWidgetSnapshots(
+        settings: UserSettings,
+        status: ListenerStatus,
+        sizes: List<WidgetSizeClass> = WidgetSizeClass.entries
+    ): Map<WidgetSizeClass, WidgetOverviewSnapshot> {
         val now = clockMs()
         val horizonCutoff = now - TimeUnit.HOURS.toMillis(settings.overviewHorizonHours.toLong())
-        val records = notificationDao.getOverviewRecords(horizonCutoff).map { it.toDomain() }
-        val acks = ackStateDao.getAll()
+        val (entities, acks) = db.withTransaction {
+            notificationDao.getOverviewRecords(horizonCutoff) to ackStateDao.getAll()
+        }
+        val records = entities.map { it.toDomain() }
         val globalAck = acks.firstOrNull { it.scopeKey == AckStateEntity.GLOBAL_SCOPE }
             ?: AckStateEntity(AckStateEntity.GLOBAL_SCOPE, 0L, 0L)
         val categoryAcks = acks
             .filter { it.scopeKey.startsWith("CAT_") }
             .associate { CategoryId.fromNameOrDefault(it.scopeKey.removePrefix("CAT_")) to it.ackSequence }
 
-        val snapshot = AdaptiveDensityEngine.computeSnapshot(
-            rawItems = records,
-            globalAckSequence = globalAck.ackSequence,
-            globalAckWallTimeMs = globalAck.ackWallTimeMs,
-            categoryAckSequences = categoryAcks,
-            sizeClass = sizeClass,
-            previousDensityMode = lastDensityMode,
-            listenerStatus = listenerStatusOverride ?: _listenerStatus.value,
-            nowMs = now
-        )
-        lastDensityMode = snapshot.densityMode
-        return snapshot
+        val previous = lastDensityMode
+        val snapshots = sizes.associateWith { sizeClass ->
+            AdaptiveDensityEngine.computeSnapshot(
+                rawItems = records,
+                globalAckSequence = globalAck.ackSequence,
+                globalAckWallTimeMs = globalAck.ackWallTimeMs,
+                categoryAckSequences = categoryAcks,
+                sizeClass = sizeClass,
+                previousDensityMode = previous,
+                listenerStatus = status,
+                nowMs = now,
+                hidePreviews = settings.hideWidgetPreviews
+            )
+        }
+        snapshots.values.firstOrNull()?.let { lastDensityMode = it.densityMode }
+        return snapshots
     }
 
     suspend fun togglePin(notificationKey: String, pinned: Boolean) {

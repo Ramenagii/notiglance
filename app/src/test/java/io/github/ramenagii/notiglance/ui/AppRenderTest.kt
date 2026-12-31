@@ -13,10 +13,12 @@ import io.github.ramenagii.notiglance.AppContainer
 import io.github.ramenagii.notiglance.debug.SyntheticNotificationGenerator
 import io.github.ramenagii.notiglance.domain.model.CategoryId
 import io.github.ramenagii.notiglance.ui.theme.NotiGlanceTheme
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -40,7 +42,50 @@ class AppRenderTest {
     private lateinit var container: AppContainer
 
     @After
-    fun close() = container.database.close()
+    fun close() {
+        if (::container.isInitialized) {
+            container.appScope.cancel()
+            if (container.storageInitialized) container.database.close()
+        }
+    }
+
+    private fun firstRun(name: String) {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        // AndroidX caches enabled packages. Explicitly model a fresh install after other tests.
+        android.provider.Settings.Secure.putString(context.contentResolver, "enabled_notification_listeners", "")
+        container = AppContainer(context)
+        val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
+        activity.enableEdgeToEdge()
+        activity.setContent {
+            NotiGlanceTheme { NotiGlanceApp(container, null) {} }
+        }
+        settle()
+        capture(activity, name)
+        assertFalse("Trying the demo should not initialize Room", container.storageInitialized)
+        assertFalse("Trying the demo should not read preferences", container.preferencesInitialized)
+    }
+
+    // Isolate the process-wide DataStore delegate from SDK 34's disposable render contexts.
+    @Test @Config(sdk = [35])
+    fun skippingAccessSurvivesReopening() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        container = AppContainer(context)
+        assertFalse(container.hasFinishedSetup())
+        container.settingsStore.setOnboardingCompleted(true)
+        val reopened = AppContainer(context)
+        try {
+            assertTrue(reopened.hasFinishedSetup())
+            assertFalse(reopened.storageInitialized)
+        } finally {
+            reopened.appScope.cancel()
+            container.settingsStore.setOnboardingCompleted(false)
+        }
+    }
+
+    @Test fun onboarding() = firstRun("onboarding")
+
+    @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi")
+    fun narrowOnboarding() = firstRun("onboarding-narrow")
 
     private fun walk(prefix: String) {
         val context = ApplicationProvider.getApplicationContext<Context>()
@@ -78,6 +123,19 @@ class AppRenderTest {
         PixelCopy.request(activity.window, bitmap, { result = it }, Handler(Looper.getMainLooper()))
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(PixelCopy.SUCCESS, result)
+        if (name.endsWith("-detail")) {
+            // The seeded People view has two rows. Catch invisible lazy items even
+            // when the header and the count are rendered successfully.
+            val left = bitmap.width / 8
+            val right = bitmap.width * 7 / 8
+            val yStart = bitmap.height * 28 / 100
+            val yEnd = bitmap.height * 52 / 100
+            val colors = mutableSetOf<Int>()
+            for (y in yStart until yEnd step 2) {
+                for (x in left until right step 2) colors.add(bitmap.getPixel(x, y))
+            }
+            assertTrue("Expected visible text in category rows", colors.size > 20)
+        }
         File("build/app-renders").apply { mkdirs() }.resolve("$name.png").outputStream().use {
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
         }

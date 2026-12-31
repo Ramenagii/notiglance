@@ -24,6 +24,8 @@ abstract class NotiGlanceDatabase : RoomDatabase() {
     companion object {
         private const val DB_NAME = "notiglance_notifications.db"
 
+        fun exists(context: Context): Boolean = context.getDatabasePath(DB_NAME).exists()
+
         fun create(context: Context): NotiGlanceDatabase {
             return Room.databaseBuilder(
                 context.applicationContext,

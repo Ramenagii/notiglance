@@ -57,7 +57,8 @@ object AdaptiveDensityEngine {
         sizeClass: WidgetSizeClass = WidgetSizeClass.STANDARD,
         previousDensityMode: DensityMode? = null,
         listenerStatus: ListenerStatus = ListenerStatus.CONNECTED,
-        nowMs: Long = System.currentTimeMillis()
+        nowMs: Long = System.currentTimeMillis(),
+        hidePreviews: Boolean = false
     ): WidgetOverviewSnapshot {
         val visibleItems = NotificationNormalizer
             .filterRedundantGroupSummaries(rawItems)
@@ -117,7 +118,7 @@ object AdaptiveDensityEngine {
         }
 
         val rows = shownBuckets.map { bucket ->
-            val lines = buildAdaptivePreviewLines(
+            val lines = if (hidePreviews) emptyList() else buildAdaptivePreviewLines(
                 bucket = bucket,
                 lineBudget = allocation[bucket.category] ?: 0,
                 densityMode = densityMode,

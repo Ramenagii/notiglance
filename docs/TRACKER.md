@@ -1,5 +1,27 @@
 # Implementation Tracker
 
+## Latest verification (2026-12-31)
+
+- Added opt-in dismissal after a saved preview, Recent history, source notification settings, responsive widget headers and conversation key migration. See README for the limits of dismissal.
+- 0.2.0 adds persistent setup completion, optional widget placement, independent widget and inbox privacy controls, app-only search when previews are hidden, and session checks for queued notifications. The inbox and widget renders in the README use synthetic content.
+- `testDebugUnitTest assembleDebug assembleBenchmark lintDebug --max-workers=2 --offline --continue` ran 49 tests with no failures, 0 lint errors and 36 warnings. R8 warned about parsing Kotlin metadata. Both merged manifests exclude INTERNET and disable backups. The domain has no Android imports.
+- Production updates require the existing release signing key. The local benchmark APK installs under its own package.
+- Added an interactive first-run inbox, Pinned and category filters, matching widget icons, an active Glance refresh flow and one transactional read across widget sizes.
+
+### 0.2.0 startup on the Android 37 emulator
+
+- Medium Phone, 2048 MiB, two cores, SwiftShader, no notification access. During system-wide memory pressure the first candidate passed once and then Android killed it in the foreground (LOW_MEMORY, minimum watermark breached). Launcher and System UI also stopped responding. Two further launches retained the app process but lost focus to system dialogs.
+- The final build holds the launch window until the initial route is composed. After the emulator settled and compilation finished, three cold demo launches took 3966, 3750 and 3617 ms to first display. After Skip setup, two cold launches reached the empty inbox in 3328 and 4639 ms. All five retained PID, foreground and focus after ten seconds. PSS ranged from 21123 to 27318 KiB. These are process starts on the same boot. A populated inbox and survival under severe system pressure remain unverified.
+- Verified Review setup → Continue → Not now → widget styles without granting access. The demo GIF uses synthetic alerts.
+
+### Earlier low-memory measurements before the 0.2.0 onboarding changes
+
+- Android 37 Medium Phone AVD, 2 GB RAM, two cores, 16 KiB pages, SwiftShader. The previous debug APK was killed twice in the foreground. Android recorded LOW_MEMORY and a minimum watermark breach. The earlier 14.9 s timing was a different 4 GB debug run.
+- The earlier optimized APK passed six cold process launches with no notification access. Android reported 3956, 5216, 3319, 3960, 2485 and 2645 ms to first display (median 3638 ms rounded). Every trial retained the original PID, resumed activity and window focus after 10 seconds. PSS ranged from 21210 to 26553 KiB. Use `tools/Measure-Startup.ps1` with the build idle. These are repeated process starts on a running emulator, not six fresh installs.
+- Between the sets of three, expanded People, acknowledged 12 samples, skipped access, verified the widget preview retained 12 saved and opened the empty inbox. The second set launched the sample screen again with storage present. Notification dismissal remains verified in Robolectric only.
+- The final debug build stayed focused after two idle-host launches but Android timed out reporting the first. ActivityTaskManager recorded 18.859 s and 8.499 s. A concurrent build also caused a focus/timing failure. Use the optimized APK for performance testing. Android can still reclaim background processes.
+- [ ] Repeat on a physical low-RAM phone with real notification access. Measure populated inbox readiness, memory during a notification burst, scroll performance, widget refresh and listener reconnection after process death.
+
 ## Milestones & Tasks
 
 | Task ID | Description | Status | Verification |
@@ -36,6 +58,8 @@
 - Pure domain boundary check: zero `android.*` imports in `app/src/main/java/io/github/ramenagii/notiglance/domain/`.
 
 ## Physical-Device Verification Checklist (Cannot Be Verified Without Device)
+- [ ] With dismissal off, verify capture leaves alerts intact. Turn it on with an existing shade, post a new chat and verify only the new chat disappears. Confirm Recent, widget counts, source launch and Caught up after removal.
+- [ ] Exercise rapid same-key updates, grouped alerts, ongoing services, calls, alarms, hidden apps, OTPs, reconnect and disable. Check silent channels, banners and loss of direct replies on each OEM.
 - [ ] Glass blur while scrolling, and scroll smoothness, on Android 12+.
 - [ ] New widget on a real launcher: rounded corners, translucency over wallpaper, light/dark switching.
 - [ ] Install `app/build/outputs/apk/debug/app-debug.apk` on a physical Android device (`adb install -r app\build\outputs\apk\debug\app-debug.apk`).

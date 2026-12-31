@@ -1,0 +1,16 @@
+# App entry points for the first-run demo, inbox and widget deep links.
+Lio/github/ramenagii/notiglance/NotiGlanceApplication;
+SLio/github/ramenagii/notiglance/NotiGlanceApplication;->onCreate()V
+Lio/github/ramenagii/notiglance/AppContainer;
+SLio/github/ramenagii/notiglance/AppContainer;-><init>(**)V
+Lio/github/ramenagii/notiglance/ui/MainActivity;
+SLio/github/ramenagii/notiglance/ui/MainActivity;->onCreate(Landroid/os/Bundle;)V
+SLio/github/ramenagii/notiglance/ui/MainActivity$onCreate**->invoke(**)**
+SLio/github/ramenagii/notiglance/ui/theme/ThemeKt;->NotiGlanceTheme(**)**
+SLio/github/ramenagii/notiglance/ui/NotiGlanceAppKt;->NotiGlanceApp(**)**
+SLio/github/ramenagii/notiglance/ui/NotiGlanceAppKt;->OverviewScreen(**)**
+SLio/github/ramenagii/notiglance/ui/NotiGlanceAppKt;->CategoryDetailScreen(**)**
+SLio/github/ramenagii/notiglance/ui/OnboardingScreenKt;->OnboardingScreen(**)**
+SLio/github/ramenagii/notiglance/ui/OnboardingScreenKt;->DemoInbox(**)**
+SLio/github/ramenagii/notiglance/ui/OnboardingScreenKt;->StepTitle(**)**
+SLio/github/ramenagii/notiglance/ui/AppleComponentsKt;->AppleScreen(**)**
