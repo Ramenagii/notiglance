@@ -35,6 +35,14 @@ Needs Android 8 or newer.
 3. Turn on notification access when asked. If the switch is greyed out, open App info, tap the menu, then **Allow restricted settings**.
 4. Long-press your home screen and add the NotiGlance widget.
 
+### Auto-updates over Wi-Fi (Obtainium)
+
+Because NotiGlance intentionally has **no `INTERNET` permission**, it does not check for updates itself. To get automatic updates over Wi-Fi directly from GitHub Releases, use [Obtainium](https://github.com/ImranR98/Obtainium):
+
+1. Install [Obtainium](https://github.com/ImranR98/Obtainium/releases).
+2. Tap **Add App** and paste: `https://github.com/Ramenagii/notiglance`
+3. Obtainium will automatically track new releases and update NotiGlance over Wi-Fi while the app itself stays 100% offline.
+
 ### Google Play Protect warning
 
 In some regions (including the Philippines, Singapore, Thailand, Brazil and India), Google Play Protect's **Enhanced Fraud Protection** automatically blocks *any* browser-sideloaded APK that requests Notification Listener access—without an "Install anyway" button.

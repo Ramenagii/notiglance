@@ -116,15 +116,40 @@ object StatusBarNotificationExtractor {
         return text.equals("Sensitive notification content hidden", ignoreCase = true)
     }
 
+    private val knownPackageLabels = mapOf(
+        "com.facebook.lite" to "Facebook Lite",
+        "com.facebook.orca" to "Messenger",
+        "com.facebook.mlite" to "Messenger Lite",
+        "com.facebook.katana" to "Facebook",
+        "com.zhiliaoapp.musically" to "TikTok",
+        "com.zhiliaoapp.musically.go" to "TikTok Lite",
+        "com.instagram.android" to "Instagram",
+        "com.whatsapp" to "WhatsApp",
+        "com.viber.voip" to "Viber",
+        "org.telegram.messenger" to "Telegram",
+        "com.globe.gcash.android" to "GCash",
+        "com.paymaya" to "Maya",
+        "com.shopee.ph" to "Shopee",
+        "com.lazada.android" to "Lazada",
+        "com.grabtaxi.passenger" to "Grab",
+        "com.global.foodpanda.android" to "foodpanda",
+        "com.google.android.gm" to "Gmail",
+        "com.android.systemui" to "System UI"
+    )
+
     private fun resolveAppLabel(context: Context, packageName: String): String {
-        return try {
+        val resolved = try {
             val pm = context.packageManager
             val appInfo = pm.getApplicationInfo(packageName, 0)
-            pm.getApplicationLabel(appInfo).toString()
+            pm.getApplicationLabel(appInfo).toString().takeIf { it.isNotBlank() }
         } catch (_: PackageManager.NameNotFoundException) {
-            packageName.substringAfterLast('.')
+            null
         } catch (_: Exception) {
-            packageName.substringAfterLast('.')
+            null
         }
+        if (resolved != null) return resolved
+        knownPackageLabels[packageName]?.let { return it }
+        val tail = packageName.substringAfterLast('.')
+        return tail.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
     }
 }

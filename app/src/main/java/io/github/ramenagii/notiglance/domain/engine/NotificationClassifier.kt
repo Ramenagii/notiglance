@@ -82,10 +82,12 @@ object NotificationClassifier {
     private val updatesPackages = setOf(
         "com.google.android.gm",       // Gmail
         "com.facebook.katana",         // Facebook
+        "com.facebook.lite",           // Facebook Lite
         "com.instagram.android",       // Instagram
         "com.google.android.youtube",  // YouTube
         "com.reddit.frontpage",        // Reddit
         "com.zhiliaoapp.musically",    // TikTok
+        "com.zhiliaoapp.musically.go", // TikTok Lite
         "com.twitter.android",         // X / Twitter
         "com.spotify.music",
         "com.netflix.mediaclient"

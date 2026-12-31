@@ -8,6 +8,12 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -36,6 +42,8 @@ import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.PeopleAlt
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material.icons.outlined.WorkOutline
 import androidx.compose.material.icons.rounded.Close
@@ -143,11 +151,13 @@ fun NotiGlanceApp(
     AnimatedContent(
         targetState = currentScreen,
         transitionSpec = {
-            // Push from the right, pop back to the right, with the lower screen moving a third as far
+            // Smooth fade + subtle horizontal slide between screens
             val transform = if (targetState.depth >= initialState.depth) {
-                slideInHorizontally(appleSpring()) { it } togetherWith slideOutHorizontally(appleSpring()) { -it / 3 }
+                (fadeIn(tween(260)) + slideInHorizontally(appleSpring()) { it / 4 }) togetherWith
+                    (fadeOut(tween(200)) + slideOutHorizontally(appleSpring()) { -it / 6 })
             } else {
-                slideInHorizontally(appleSpring()) { -it / 3 } togetherWith slideOutHorizontally(appleSpring()) { it }
+                (fadeIn(tween(260)) + slideInHorizontally(appleSpring()) { -it / 6 }) togetherWith
+                    (fadeOut(tween(200)) + slideOutHorizontally(appleSpring()) { it / 4 })
             }
             transform.apply { targetContentZIndex = targetState.depth.toFloat() }
         },
@@ -211,6 +221,7 @@ private fun OverviewScreen(
     val snapshotFlow = remember { container.repository.observeOverviewSnapshot() }
     val snapshot by snapshotFlow.collectAsState(initial = null)
     var query by rememberSaveable { mutableStateOf("") }
+    var hidePreviews by rememberSaveable { mutableStateOf(false) }
     val results by remember(query) {
         if (query.isBlank()) flowOf(null) else container.repository.searchItems(query)
     }.collectAsState(initial = null)
@@ -233,6 +244,11 @@ private fun OverviewScreen(
         title = "NotiGlance",
         subtitle = subtitle,
         actions = { backdrop ->
+            GlassIconButton(
+                backdrop,
+                if (hidePreviews) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                if (hidePreviews) "Show previews" else "Hide previews"
+            ) { hidePreviews = !hidePreviews }
             GlassIconButton(backdrop, Icons.Outlined.Widgets, "Add widget") { requestPinWidget(context) }
             GlassIconButton(backdrop, Icons.Outlined.Settings, "Settings", onOpenSettings)
         },
@@ -247,7 +263,11 @@ private fun OverviewScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 SearchField(query, { query = it }, backdrop, Modifier.weight(1f))
-                if (newCount > 0 && query.isEmpty()) {
+                AnimatedVisibility(
+                    visible = newCount > 0 && query.isEmpty(),
+                    enter = fadeIn(tween(240)),
+                    exit = fadeOut(tween(180))
+                ) {
                     PrimaryButton("Caught up", onClick = {
                         scope.launch {
                             container.repository.acknowledgeAll()
@@ -281,7 +301,7 @@ private fun OverviewScreen(
                 InsetGroup {
                     current.categories.forEachIndexed { i, row ->
                         if (i > 0) Separator(inset = 56.dp)
-                        CategoryCell(row) { onOpenCategory(row.category) }
+                        CategoryCell(row, hidePreviews) { onOpenCategory(row.category) }
                     }
                 }
             }
@@ -330,7 +350,7 @@ private fun SearchField(
 }
 
 @Composable
-private fun CategoryCell(row: CategoryRowModel, onClick: () -> Unit) {
+private fun CategoryCell(row: CategoryRowModel, hidePreviews: Boolean, onClick: () -> Unit) {
     val c = Apple.colors
     Cell(onClick = onClick) {
         Icon(
@@ -340,14 +360,22 @@ private fun CategoryCell(row: CategoryRowModel, onClick: () -> Unit) {
             modifier = Modifier.size(26.dp)
         )
         Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
                 row.category.displayName,
-                style = AppleType.headline.copy(fontWeight = if (row.hasNew) FontWeight.SemiBold else FontWeight.Normal),
+                style = AppleType.headline.copy(fontWeight = if (row.hasNew) FontWeight.SemiBold else FontWeight.Medium),
                 color = c.label
             )
-            row.previewLines.forEach {
-                Text(it, style = AppleType.subhead, color = c.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            AnimatedVisibility(
+                visible = !hidePreviews && row.previewLines.isNotEmpty(),
+                enter = fadeIn(tween(220)) + expandVertically(tween(220)),
+                exit = fadeOut(tween(180)) + shrinkVertically(tween(180))
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    row.previewLines.take(2).forEach {
+                        Text(it, style = AppleType.subhead, color = c.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
             }
         }
         Spacer(Modifier.width(10.dp))
@@ -437,7 +465,12 @@ private fun LazyListScope.notificationRows(
     onMenu: (NotificationItem) -> Unit
 ) {
     itemsIndexed(list, key = { _, item -> item.notificationKey }) { i, item ->
-        Column(Modifier.clip(groupShape(i, list.size)).background(Apple.colors.cell)) {
+        Column(
+            Modifier
+                .animateItem(fadeInSpec = tween(240), fadeOutSpec = tween(180))
+                .clip(groupShape(i, list.size))
+                .background(Apple.colors.cell)
+        ) {
             if (i > 0) Separator(inset = 32.dp)
             NotificationCell(item, isNew(item), { onOpen(item) }, { onMenu(item) })
         }

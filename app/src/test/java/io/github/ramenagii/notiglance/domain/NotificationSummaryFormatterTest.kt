@@ -71,9 +71,15 @@ class NotificationSummaryFormatterTest {
         val josh = item(CategoryId.PEOPLE, "Messenger", "Josh", "Nasa BGC na kami!", sender = "Josh")
         val mika = item(CategoryId.PEOPLE, "Messenger", "Mika", "On my way!", sender = "Mika")
         assertEquals(
-            "Anna, Josh +1 · \"Are you coming later?\"",
+            "Anna, Josh +1 · Are you coming later?",
             NotificationSummaryFormatter.summarizeGroup(listOf(anna, josh, mika))
         )
+    }
+
+    @Test
+    fun stripsTrailingEllipsisToAvoidDoubleDots() {
+        val group = item(CategoryId.PEOPLE, "Messenger", "Dogs", "CRYPTO IS DEAD...", sender = "Dogs")
+        assertEquals("Dogs · CRYPTO IS DEAD", NotificationSummaryFormatter.summarizeItem(group))
     }
 
     private fun item(

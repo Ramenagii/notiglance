@@ -115,7 +115,7 @@ object NotificationSummaryFormatter {
         val sender = shortSourceName(item)
         val countTag = if (item.messageCount > 1) " (${item.messageCount})" else ""
         val snippet = stripBoilerplate(raw).take(42)
-        return "$sender$countTag · \"$snippet\""
+        return "$sender$countTag · $snippet"
     }
 
     private fun summarizeUpdate(item: NotificationItem, raw: String): String {
@@ -153,7 +153,7 @@ object NotificationSummaryFormatter {
         for (prefix in boilerplatePrefixes) {
             result = result.replaceFirst(prefix, "")
         }
-        result = result.trim()
+        result = result.trim().replace(Regex("[.…]+$"), "").trim()
         return result.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
     }
 }
