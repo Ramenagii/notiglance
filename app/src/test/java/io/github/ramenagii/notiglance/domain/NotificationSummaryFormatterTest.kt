@@ -82,6 +82,21 @@ class NotificationSummaryFormatterTest {
         assertEquals("Dogs · CRYPTO IS DEAD", NotificationSummaryFormatter.summarizeItem(group))
     }
 
+    @Test
+    fun condensesNoisySystemAndSocialNotificationsCleanly() {
+        val power = item(CategoryId.OTHERS, "System UI", "Battery", "Turn on Power Saving Mode to extend battery life")
+        assertEquals("System UI · Power Saving Mode", NotificationSummaryFormatter.summarizeItem(power))
+
+        val dl = item(CategoryId.OTHERS, "Browser", "NotiGlance.apk", "Download complete • 2.30 MB • Tap to open")
+        assertEquals("Browser · Download complete", NotificationSummaryFormatter.summarizeItem(dl))
+
+        val fb = item(CategoryId.UPDATES, "Facebook Lite", "Facebook", "Reacted with a ❤️ to your video.")
+        assertEquals("Facebook Lite · Reacted to your video", NotificationSummaryFormatter.summarizeItem(fb))
+
+        val longMsg = item(CategoryId.PEOPLE, "Messenger", "Josh", "Hey are we still meeting at the coffee shop near BGC tonight?", sender = "Josh")
+        assertEquals("Josh · Hey are we still meeting at", NotificationSummaryFormatter.summarizeItem(longMsg))
+    }
+
     private fun item(
         category: CategoryId,
         appLabel: String,

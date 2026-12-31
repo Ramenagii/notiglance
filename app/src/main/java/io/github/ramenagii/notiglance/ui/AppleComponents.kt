@@ -321,8 +321,27 @@ fun SectionFooter(text: String) {
 
 @Composable
 fun InsetGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val c = Apple.colors
+    val shape = RoundedCornerShape(GroupRadius)
+    val rim = Brush.verticalGradient(
+        listOf(
+            if (c.isDark) Color(0x26FFFFFF) else Color(0x14000000),
+            if (c.isDark) Color(0x0AFFFFFF) else Color(0x0A000000)
+        )
+    )
     Column(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(GroupRadius)).background(Apple.colors.cell),
+        modifier
+            .fillMaxWidth()
+            .shadow(
+                elevation = if (c.isDark) 0.dp else 4.dp,
+                shape = shape,
+                clip = false,
+                ambientColor = Color(0x1A000000),
+                spotColor = Color(0x1A000000)
+            )
+            .clip(shape)
+            .background(c.cell)
+            .border(1.dp, rim, shape),
         content = content
     )
 }

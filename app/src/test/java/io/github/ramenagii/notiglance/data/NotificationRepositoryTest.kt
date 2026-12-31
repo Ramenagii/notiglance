@@ -101,7 +101,7 @@ class NotificationRepositoryTest {
         repository.ingestBatch(groupEvents)
 
         val snapshot = repository.buildWidgetSnapshot(WidgetSizeClass.STANDARD)
-        assertEquals(4, snapshot.totalCount) // 4 children, summary excluded
-        assertEquals(4, snapshot.totalNewCount)
+        assertEquals(1, snapshot.totalCount) // 4 messages from same conversation compiled into 1 row, summary excluded
+        assertEquals(1, snapshot.totalNewCount)
     }
 }

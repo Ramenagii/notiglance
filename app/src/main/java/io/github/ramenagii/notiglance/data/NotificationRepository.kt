@@ -145,12 +145,13 @@ class NotificationRepository(
 
         return db.withTransaction {
             val existing = notificationDao.getByKey(input.notificationKey)
+                ?: if (!input.isGroupSummary) notificationDao.getLatestByConversationKey(conversationKey) else null
             if (existing != null && existing.contentHash == contentHash) {
                 // Identical re-post: refresh shade active flag without bumping sequence (no false "+1 new")
                 if (!existing.isActiveInShade) {
                     notificationDao.upsert(existing.copy(isActiveInShade = true))
                 }
-                return@withTransaction IngestOutcome.DeduplicatedNoChange(input.notificationKey)
+                return@withTransaction IngestOutcome.DeduplicatedNoChange(existing.notificationKey)
             }
 
             val nextSeq = nextSequenceInTx()
@@ -159,11 +160,11 @@ class NotificationRepository(
                 existing.copy(
                     appLabel = input.appLabel,
                     conversationKey = conversationKey,
-                    groupKey = input.groupKey,
+                    groupKey = input.groupKey ?: existing.groupKey,
                     category = classification.category.name,
                     title = normalizedTitle,
                     textPreview = normalizedPreview,
-                    senderName = input.senderName,
+                    senderName = input.senderName ?: existing.senderName,
                     contentHash = contentHash,
                     lastUpdatedAtMs = timestamp,
                     lastEventSequence = nextSeq,
@@ -171,7 +172,7 @@ class NotificationRepository(
                     isGroupSummary = input.isGroupSummary,
                     isDismissedFromOverview = false,
                     updateCount = existing.updateCount + 1,
-                    messageCount = maxOf(existing.messageCount, input.messageCountInStyle)
+                    messageCount = maxOf(existing.messageCount + 1, input.messageCountInStyle)
                 )
             } else {
                 NotificationRecordEntity(

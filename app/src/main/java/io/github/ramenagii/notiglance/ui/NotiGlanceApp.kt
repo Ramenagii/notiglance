@@ -300,7 +300,7 @@ private fun OverviewScreen(
             item {
                 InsetGroup {
                     current.categories.forEachIndexed { i, row ->
-                        if (i > 0) Separator(inset = 56.dp)
+                        if (i > 0) Separator(inset = 72.dp)
                         CategoryCell(row, hidePreviews) { onOpenCategory(row.category) }
                     }
                 }
@@ -353,12 +353,20 @@ private fun SearchField(
 private fun CategoryCell(row: CategoryRowModel, hidePreviews: Boolean, onClick: () -> Unit) {
     val c = Apple.colors
     Cell(onClick = onClick) {
-        Icon(
-            row.category.icon(),
-            contentDescription = null,
-            tint = if (row.hasNew) c.tint else c.secondaryLabel,
-            modifier = Modifier.size(26.dp)
-        )
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                .background(if (row.hasNew) c.tint.copy(alpha = 0.16f) else c.fill),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                row.category.icon(),
+                contentDescription = null,
+                tint = if (row.hasNew) c.tint else c.secondaryLabel,
+                modifier = Modifier.size(22.dp)
+            )
+        }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(

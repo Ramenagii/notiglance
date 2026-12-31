@@ -105,30 +105,45 @@ object NotificationSummaryFormatter {
     }
 
     private fun summarizeWork(item: NotificationItem, raw: String): String {
-        val concise = stripBoilerplate(raw)
-            .replace(Regex("\\s+today\\.?$", RegexOption.IGNORE_CASE), "")
-            .take(44)
+        val concise = shortenCleanly(
+            stripBoilerplate(raw).replace(Regex("\\s+today\\.?$", RegexOption.IGNORE_CASE), ""),
+            maxChars = 32
+        )
         return "${item.appLabel} · $concise"
     }
 
     private fun summarizePeople(item: NotificationItem, raw: String): String {
         val sender = shortSourceName(item)
         val countTag = if (item.messageCount > 1) " (${item.messageCount})" else ""
-        val snippet = stripBoilerplate(raw).take(42)
+        val snippet = shortenCleanly(stripBoilerplate(raw), maxChars = 30)
         return "$sender$countTag · $snippet"
     }
 
     private fun summarizeUpdate(item: NotificationItem, raw: String): String {
         val lower = raw.lowercase()
-        if (lower.contains("voucher") || lower.contains("cashback") || lower.contains("promo") || lower.contains("discount")) {
-            return "${item.appLabel} · Promo offer"
+        val concise = when {
+            lower.contains("voucher") || lower.contains("cashback") || lower.contains("promo") || lower.contains("discount") -> "Promo offer"
+            lower.contains("reacted") && lower.contains("video") -> "Reacted to your video"
+            lower.contains("reacted") && lower.contains("photo") -> "Reacted to your photo"
+            lower.contains("reacted") -> "New reaction"
+            lower.contains("commented on") -> "New comment"
+            lower.contains("liked your") -> "Liked your post"
+            lower.contains("started following") || lower.contains("followed you") -> "New follower"
+            else -> shortenCleanly(stripBoilerplate(raw), maxChars = 30)
         }
-        val concise = stripBoilerplate(raw).take(44)
         return "${item.appLabel} · $concise"
     }
 
     private fun summarizeGeneric(item: NotificationItem, raw: String): String {
-        val concise = stripBoilerplate(raw).take(44)
+        val lower = raw.lowercase()
+        val concise = when {
+            lower.contains("download complete") || lower.contains("downloaded") -> "Download complete"
+            lower.contains("power saving") || lower.contains("battery saver") -> "Power Saving Mode"
+            lower.contains("low battery") || lower.contains("battery is low") -> "Low battery"
+            lower.contains("screenshot saved") || lower.contains("screenshot captured") -> "Screenshot saved"
+            lower.contains("software update") || lower.contains("system update") -> "System update ready"
+            else -> shortenCleanly(stripBoilerplate(raw), maxChars = 30)
+        }
         val source = item.appLabel.ifBlank { item.title }
         return if (concise.equals(source, ignoreCase = true)) source else "$source · $concise"
     }
@@ -155,5 +170,32 @@ object NotificationSummaryFormatter {
         }
         result = result.trim().replace(Regex("[.…]+$"), "").trim()
         return result.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+    }
+
+    /**
+     * Shortens text cleanly at clause or word boundaries so summaries stay readable
+     * without chopping words in half or relying on trailing "...".
+     */
+    private fun shortenCleanly(text: String, maxChars: Int): String {
+        val cleaned = text.replace(Regex("\\s+"), " ").trim()
+        if (cleaned.length <= maxChars) return cleaned
+
+        // Prefer the first natural clause before metadata separators or sentence breaks
+        val firstClause = cleaned
+            .split(Regex("\\s*[•|—–]\\s*|(?<=[.!?])\\s+"))
+            .firstOrNull { it.isNotBlank() }
+            ?.trim()
+            ?.trimEnd('.', ',', ';', ':')
+            ?: cleaned
+        if (firstClause.length <= maxChars) return firstClause
+
+        // Trim to the last complete word within maxChars
+        val slice = firstClause.take(maxChars + 1)
+        val lastSpace = slice.lastIndexOf(' ')
+        return if (lastSpace >= 8) {
+            slice.substring(0, lastSpace).trimEnd(',', ';', ':', '-')
+        } else {
+            firstClause.take(maxChars).trimEnd()
+        }
     }
 }

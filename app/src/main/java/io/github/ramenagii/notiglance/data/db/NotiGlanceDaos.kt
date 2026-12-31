@@ -12,6 +12,17 @@ interface NotificationDao {
     @Query("SELECT * FROM notification_records WHERE notification_key = :key LIMIT 1")
     suspend fun getByKey(key: String): NotificationRecordEntity?
 
+    @Query(
+        """
+        SELECT * FROM notification_records
+        WHERE conversation_key = :conversationKey
+          AND is_group_summary = 0
+        ORDER BY last_updated_at_ms DESC
+        LIMIT 1
+        """
+    )
+    suspend fun getLatestByConversationKey(conversationKey: String): NotificationRecordEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: NotificationRecordEntity)
 
