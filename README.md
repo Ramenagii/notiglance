@@ -35,6 +35,18 @@ Needs Android 8 or newer.
 3. Turn on notification access when asked. If the switch is greyed out, open App info, tap the menu, then **Allow restricted settings**.
 4. Long-press your home screen and add the NotiGlance widget.
 
+### Google Play Protect warning
+
+In some regions (including the Philippines, Singapore, Thailand, Brazil and India), Google Play Protect's **Enhanced Fraud Protection** automatically blocks *any* browser-sideloaded APK that requests Notification Listener access—without an "Install anyway" button.
+
+Because NotiGlance is open source and has **no `INTERNET` permission** (you can verify this in [AndroidManifest.xml](app/src/main/AndroidManifest.xml) or build it yourself below), it cannot send your data anywhere. To install it anyway:
+
+- **Option 1 (Recommended — via ADB):** Connect your phone to a PC with USB debugging enabled and run:
+  ```bash
+  adb install -r NotiGlance-0.1.0.apk
+  ```
+- **Option 2 (On-device):** Open **Google Play Store → Profile icon → Play Protect → Settings (gear)**, temporarily turn off **Scan apps with Play Protect**, install the APK, and turn Play Protect back on immediately afterward.
+
 ## Status
 
 Early version. The shortening rules know English and some Taglish, mostly for apps used in the Philippines. If a notification lands in the wrong category or reads badly, [open an issue](../../issues) with the app name and a made-up example. Please don't paste real private messages.
