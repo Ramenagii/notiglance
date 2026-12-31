@@ -1,0 +1,18 @@
+{
+  "name": "notiglance-promo",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "studio": "remotion studio src/index.jsx",
+    "sfx": "python make_sfx.py",
+    "video": "remotion render src/index.jsx Promo out/notiglance.mp4",
+    "gif": "remotion render src/index.jsx Demo out/demo.gif --codec=gif --every-nth-frame=2"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.553",
+    "@remotion/google-fonts": "4.0.553",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "remotion": "4.0.553"
+  }
+}

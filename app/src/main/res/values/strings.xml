@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">NotiGlance</string>
+    <string name="notification_listener_label">NotiGlance Notification Overview</string>
+    <string name="widget_name">NotiGlance Overview</string>
+    <string name="widget_description">Glanceable overview of your notifications organized by category, with non-destructive Caught up tracking.</string>
+</resources>
