@@ -1,5 +1,18 @@
 # Implementation Tracker
 
+## Swipe, motion and new artwork (2027-01-01, unreleased)
+
+- Added swipe to archive or delete with Undo, an Archived tab, page entrances, an owl header that sleeps when caught up, and artwork from the asset sheet.
+- Fixed a tab-tap crash on software-rendered phones, deleted alerts returning, same-title payments overwriting each other, misleading summaries, unskipped codes, keyword misfires and your own replies counting as new.
+- Restyled to match the sheet: bundled Nunito font, separate floating cards, rounded icon tiles, pill menus. The widget now uses shape drawables, so it is round on Android 8–11 too.
+- Groups can be switched between By type and By app. App pages have no "Caught up", because new markers are tracked per category.
+- Added a Black & white look (Settings > Look) for the app and widget.
+- Added a "Swap swipe directions" setting and a one-time swipe hint. The Categories tab is now Groups, so all four tabs fit at 360dp.
+- Added `tools/Test-Tinydroid.ps1` (smoke-tests any APK, retrying compatibility modes) and a `preview` build type that installs beside the released app.
+- The local release key does not match the one that signed v0.2.0. An update to the released app must be signed with that original key.
+- `testDebugUnitTest assembleDebug lintDebug` passes. Swiping, Undo and the Archived tab were exercised in Tinydroid with sample alerts.
+- [ ] On a phone: swipe feel and haptics, left-edge Back gesture against swipe right, TalkBack actions, upgrade from 0.2.0 with real history, opening an alert on Android 14+, replying from the shade, launcher icon masks and the widget.
+
 ## Latest verification (2026-12-31)
 
 ### Visual assets

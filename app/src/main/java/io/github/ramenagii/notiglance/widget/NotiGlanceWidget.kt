@@ -8,7 +8,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
-import androidx.glance.ColorFilter
 import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalSize
@@ -38,7 +37,6 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import io.github.ramenagii.notiglance.NotiGlanceApplication
-import io.github.ramenagii.notiglance.R
 import io.github.ramenagii.notiglance.domain.model.CategoryRowModel
 import io.github.ramenagii.notiglance.domain.model.ListenerStatus
 import io.github.ramenagii.notiglance.domain.model.WidgetOverviewSnapshot
@@ -81,14 +79,14 @@ class NotiGlanceWidget : GlanceAppWidget() {
                 val status = if (NotiGlanceNotificationListenerService.isNotificationAccessEnabled(context)) {
                     container.repository.listenerStatus.value
                 } else ListenerStatus.PERMISSION_MISSING
-                settings.widgetThemeMode to container.repository.buildWidgetSnapshots(settings, status)
+                resolveWidgetThemeTokens(settings.widgetThemeMode, settings.monochrome) to container.repository.buildWidgetSnapshots(settings, status)
             }.flowOn(Dispatchers.IO).stateIn(this)
 
             provideContent {
-                val (theme, snapshots) = state.collectAsState().value
+                val (tokens, snapshots) = state.collectAsState().value
                 val size = LocalSize.current
                 val sizeClass = sizeClassFor(size)
-                WidgetSurface(context, snapshots.getValue(sizeClass), resolveWidgetThemeTokens(theme),
+                WidgetSurface(context, snapshots.getValue(sizeClass), tokens,
                     size.height.value, sizeClass == WidgetSizeClass.COMPACT)
             }
         }
@@ -113,14 +111,12 @@ internal fun WidgetSurface(
     compact: Boolean
 ) {
     Box(
-        modifier = GlanceModifier.fillMaxSize().background(tokens.rim).cornerRadius(24.dp).padding(1.dp)
+        modifier = GlanceModifier.fillMaxSize().background(ImageProvider(tokens.surface)).cornerRadius(28.dp)
     ) {
         Column(
             modifier = GlanceModifier
                 .fillMaxSize()
-                .background(tokens.surface)
-                .cornerRadius(23.dp)
-                .padding(horizontal = if (compact) 10.dp else 14.dp, vertical = (WidgetRowFit.VERTICAL_INSET - 1).dp)
+                .padding(horizontal = if (compact) 14.dp else 16.dp, vertical = WidgetRowFit.VERTICAL_INSET.dp)
         ) {
             when {
                 snapshot.listenerStatus == ListenerStatus.PERMISSION_MISSING ->
@@ -210,8 +206,9 @@ private fun Header(
                     .clickable(actionRunCallback<CaughtUpActionCallback>()),
                 contentAlignment = Alignment.Center
             ) {
-                val pill = GlanceModifier.height(if (scale > 1.25f) 44.dp else 34.dp)
-                    .background(ImageProvider(R.drawable.widget_pill), colorFilter = ColorFilter.tint(tokens.tint))
+                val pill = GlanceModifier
+                    .height(if (scale > 1.25f) 44.dp else 34.dp)
+                    .background(ImageProvider(tokens.pill))
                 Box(
                     modifier = if (narrow) pill.width(44.dp) else pill.padding(horizontal = 14.dp),
                     contentAlignment = Alignment.Center
@@ -254,7 +251,7 @@ private fun CategoryRow(
     ) {
         if (showIcon) {
             Image(
-                provider = ImageProvider(row.category.widgetIconRes),
+                provider = ImageProvider(row.category.iconRes(tokens.monochrome)),
                 contentDescription = null,
                 modifier = GlanceModifier.size(if (grid) 18.dp else if (narrow) 22.dp else 30.dp)
             )
@@ -274,8 +271,8 @@ private fun CategoryRow(
         if (row.hasNew) {
             Box(
                 modifier = GlanceModifier
-                    .background(ImageProvider(R.drawable.widget_pill), colorFilter = ColorFilter.tint(tokens.tint))
-                    .padding(horizontal = if (grid) 4.dp else 6.dp, vertical = 2.dp),
+                    .background(ImageProvider(tokens.pill))
+                    .padding(horizontal = if (grid) 6.dp else 8.dp, vertical = 2.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text("+${formatCount(row.newCount)}", style = style(tokens.onTint, 12, FontWeight.Bold), maxLines = 1)

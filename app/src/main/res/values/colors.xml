@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="widget_surface">#E6F7F7FA</color>
-    <color name="widget_label">#FF000000</color>
-    <color name="widget_secondary_label">#FF55555B</color>
-    <color name="widget_tint">#FF0069D9</color>
+    <color name="widget_surface">#F2F9FAFE</color>
+    <color name="widget_label">#FF2E3857</color>
+    <color name="widget_secondary_label">#FF5C6482</color>
+    <color name="widget_tint">#FF4A74EE</color>
     <color name="widget_on_tint">#FFFFFFFF</color>
+    <color name="mono_surface">#F2FFFFFF</color>
+    <color name="mono_tint">#FF0A0A0A</color>
 </resources>

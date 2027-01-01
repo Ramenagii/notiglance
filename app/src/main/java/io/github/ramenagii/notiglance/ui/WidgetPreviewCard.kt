@@ -33,9 +33,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.ramenagii.notiglance.domain.model.CategoryId
 import io.github.ramenagii.notiglance.domain.model.WidgetThemeMode
-import io.github.ramenagii.notiglance.widget.widgetIconRes
-import io.github.ramenagii.notiglance.widget.DarkWidgetPalette
-import io.github.ramenagii.notiglance.widget.LightWidgetPalette
+import io.github.ramenagii.notiglance.widget.iconRes
+import io.github.ramenagii.notiglance.widget.widgetPalette
+import io.github.ramenagii.notiglance.ui.theme.Apple
 
 data class WidgetPreviewRow(
     val category: CategoryId,
@@ -71,20 +71,24 @@ fun WidgetPreviewCard(
         WidgetThemeMode.CERAMIC -> false
         WidgetThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
-    val palette = if (dark) DarkWidgetPalette else LightWidgetPalette
+    val mono = Apple.colors.isMono
+    val palette = widgetPalette(dark, mono)
     val surface by animateColorAsState(palette.surface, appleSpring(), label = "surface")
     val label by animateColorAsState(palette.label, appleSpring(), label = "label")
     val secondary by animateColorAsState(palette.secondaryLabel, appleSpring(), label = "secondary")
     val visibleRows = if (compact) rows.take(2) else rows
     val totalNew = if (isCaughtUp) 0 else visibleRows.sumOf { it.newCount }
-    val shape = RoundedCornerShape(24.dp)
+    val shape = RoundedCornerShape(28.dp)
 
     Box(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(32.dp))
+            .clip(RoundedCornerShape(38.dp))
             .background(
-                Brush.linearGradient(listOf(Color(0xFF1F6F8B), Color(0xFF4FA3A5), Color(0xFFE3B587)))
+                Brush.linearGradient(
+                    if (mono) listOf(Color(0xFF8A8A8A), Color(0xFFB4B4B4), Color(0xFFD8D8D8))
+                    else listOf(Color(0xFF7AA2FC), Color(0xFFA9C3FD), Color(0xFFD9E5FD))
+                )
             )
             .padding(16.dp)
     ) {
@@ -139,7 +143,7 @@ fun WidgetPreviewCard(
                 val hasNew = !isCaughtUp && row.newCount > 0
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Image(
-                        painter = painterResource(row.category.widgetIconRes),
+                        painter = painterResource(row.category.iconRes(mono)),
                         contentDescription = null,
                         modifier = Modifier.size(30.dp)
                     )

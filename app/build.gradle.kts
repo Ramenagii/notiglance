@@ -15,8 +15,8 @@ android {
         applicationId = "io.github.ramenagii.notiglance"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.2.0"
+        versionCode = 5
+        versionName = "0.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -50,6 +50,14 @@ android {
             applicationIdSuffix = ".benchmark"
             versionNameSuffix = "-benchmark"
             signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+        }
+        // Downloadable test version. Installs beside the real app, so it needs no shared signing key
+        // and can't touch the real app's history.
+        create("preview") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".preview"
+            versionNameSuffix = "-preview.1"
             matchingFallbacks += "release"
         }
         debug {

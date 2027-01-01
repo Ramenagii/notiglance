@@ -42,6 +42,25 @@ class AppContainer(context: Context, onStorageNeeded: () -> Unit = {}) {
         }
     }
 
+    private val monochromeState = MutableStateFlow(if (appContext.hasStoredSettings()) null else false)
+
+    /** Null until the stored choice is read. A fresh install needs no read. */
+    val monochrome = monochromeState.asStateFlow()
+
+    suspend fun loadAppearance() {
+        if (monochromeState.value != null) return
+        val stored = withContext(Dispatchers.IO) {
+            try { settingsStore.getCurrent().monochrome } catch (_: IOException) { false }
+        }
+        monochromeState.compareAndSet(null, stored)
+    }
+
+    suspend fun setMonochrome(enabled: Boolean) {
+        monochromeState.value = enabled
+        settingsStore.setMonochrome(enabled)
+        widgetRefresher.refreshImmediate()
+    }
+
     val repository by lazy { NotificationRepository(storage, settingsStore) }
     val pendingIntentCache by lazy { PendingIntentCache() }
 

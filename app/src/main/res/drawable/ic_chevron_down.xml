@@ -1,0 +1,7 @@
+<!-- Traced from the NotiGlance asset sheet -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FF000000" android:fillType="evenOdd" android:pathData="M5.04,7.40L4.83,7.46L4.40,7.71L4.12,8.00L3.93,8.34L3.86,8.75L3.90,9.15L3.97,9.35L4.18,9.69L5.99,11.51L7.11,12.73L8.65,14.23L10.34,15.98L10.68,16.27L11.02,16.47L11.56,16.60L12.10,16.64L12.70,16.53L13.23,16.24L13.55,15.97L14.69,14.89L15.61,13.93L19.63,9.96L20.00,9.49L20.08,9.35L20.14,9.02L20.09,8.48L20.03,8.27L19.86,7.97L19.65,7.73L19.18,7.43L18.98,7.37L18.51,7.37L18.24,7.44L17.77,7.73L17.56,7.92L17.12,8.41L15.56,9.89L14.93,10.58L13.38,12.03L12.50,12.93L12.16,13.16L11.96,13.21L11.56,13.02L10.95,12.48L9.26,10.67L6.28,7.73L5.88,7.46L5.68,7.39L5.35,7.36Z" />
+</vector>

@@ -44,6 +44,14 @@ class AppRenderTest {
 
     private lateinit var container: AppContainer
 
+    // Robolectric otherwise advances 1 ms per frame, which captures entrances before they finish.
+    // Pausing ties frames to idleFor, so an animation can't spin the looper forever.
+    @org.junit.Before
+    fun useRealisticFrames() {
+        org.robolectric.shadows.ShadowChoreographer.setPaused(true)
+        org.robolectric.shadows.ShadowChoreographer.setFrameDelay(java.time.Duration.ofMillis(16))
+    }
+
     @After
     fun close() {
         if (::container.isInitialized) {
@@ -67,11 +75,13 @@ class AppRenderTest {
         render(R.mipmap.ic_launcher, "launcher", 432, 432)
         render(R.drawable.glance_mark, "mark", 288, 288)
         render(R.drawable.glance_mail, "mail", 640, 320)
+        render(R.drawable.glance_owl_shield, "shield", 640, 384)
+        render(R.drawable.glance_archive, "archive", 640, 320)
         val mono = render(R.drawable.ic_launcher_mono, "themed", 432, 432)
         // A single-color launcher must preserve the negative space in both eyes.
-        assertEquals(0, Color.alpha(mono.getPixel(45 * 4, 53 * 4)))
-        assertEquals(0, Color.alpha(mono.getPixel(65 * 4, 53 * 4)))
-        assertEquals(255, Color.alpha(mono.getPixel(54 * 4, 53 * 4)))
+        assertEquals(0, Color.alpha(mono.getPixel(166, 221)))
+        assertEquals(0, Color.alpha(mono.getPixel(243, 221)))
+        assertEquals(255, Color.alpha(mono.getPixel(204, 200)))
         for (y in 0 until 432) for (x in 0 until 432) {
             if (Color.alpha(mono.getPixel(x, y)) > 0) {
                 assertTrue("Outside adaptive icon safe zone", (x-216)*(x-216) + (y-216)*(y-216) <= 132*132)
@@ -117,7 +127,7 @@ class AppRenderTest {
     @Test @Config(qualifiers = "w320dp-h640dp-night-xhdpi")
     fun narrowOnboarding() = firstRun("onboarding-narrow")
 
-    private fun walk(prefix: String) {
+    private fun walk(prefix: String, monochrome: Boolean = false) {
         val context = ApplicationProvider.getApplicationContext<Context>()
         android.provider.Settings.Secure.putString(
             context.contentResolver,
@@ -129,7 +139,7 @@ class AppRenderTest {
         val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
         activity.enableEdgeToEdge()
         activity.setContent {
-            NotiGlanceTheme { NotiGlanceApp(container, CategoryId.PEOPLE) {} }
+            NotiGlanceTheme(monochrome = monochrome) { NotiGlanceApp(container, CategoryId.PEOPLE) {} }
         }
         settle()
         capture(activity, "$prefix-detail")
@@ -139,11 +149,14 @@ class AppRenderTest {
         settle()
         assertFalse(activity.isFinishing)
         capture(activity, "$prefix-overview")
+        runBlocking { container.repository.acknowledgeAll() }
+        settle()
+        capture(activity, "$prefix-caught-up")
     }
 
-    private fun settle() = repeat(15) {
+    private fun settle() = repeat(40) {
         Thread.sleep(20) // Room and DataStore emit from real background threads
-        shadowOf(Looper.getMainLooper()).idleFor(100, TimeUnit.MILLISECONDS)
+        shadowOf(Looper.getMainLooper()).let { looper -> repeat(6) { looper.idleFor(17, TimeUnit.MILLISECONDS) } }
     }
 
     private fun capture(activity: ComponentActivity, name: String) {
@@ -151,27 +164,39 @@ class AppRenderTest {
         val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
         var result = -1
         PixelCopy.request(activity.window, bitmap, { result = it }, Handler(Looper.getMainLooper()))
-        shadowOf(Looper.getMainLooper()).idle()
+        shadowOf(Looper.getMainLooper()).idleFor(17, TimeUnit.MILLISECONDS)
         assertEquals(PixelCopy.SUCCESS, result)
-        if (name.endsWith("-detail")) {
-            // The seeded People view has two rows. Catch invisible lazy items even
-            // when the header and the count are rendered successfully.
+        File("build/app-renders").apply { mkdirs() }.resolve("$name.png").outputStream().use {
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
+        if (name.startsWith("light-") || name.startsWith("dark-")) {
+            // Rows must be visible, not just the header: compare the card color with the page.
             val left = bitmap.width / 8
             val right = bitmap.width * 7 / 8
             val yStart = bitmap.height * 28 / 100
             val yEnd = bitmap.height * 52 / 100
             val colors = mutableSetOf<Int>()
+            val page = bitmap.getPixel(2, bitmap.height / 2)
+            var covered = 0
+            var sampled = 0
             for (y in yStart until yEnd step 2) {
-                for (x in left until right step 2) colors.add(bitmap.getPixel(x, y))
+                for (x in left until right step 2) {
+                    val pixel = bitmap.getPixel(x, y)
+                    colors.add(pixel)
+                    sampled++
+                    if (pixel != page) covered++
+                }
             }
-            assertTrue("Expected visible text in category rows", colors.size > 20)
-        }
-        File("build/app-renders").apply { mkdirs() }.resolve("$name.png").outputStream().use {
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+            assertTrue("Expected visible rows in $name", covered > sampled / 2)
+            assertTrue("Expected visible text in $name, found ${colors.size} colors", colors.size > 20)
         }
     }
 
     @Test fun light() = walk("light")
+
+    @Test fun lightMonochrome() = walk("light-mono", monochrome = true)
+
+    @Test @Config(qualifiers = "+night") fun darkMonochrome() = walk("dark-mono", monochrome = true)
 
     @Test @Config(qualifiers = "+night") fun dark() = walk("dark")
 }

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">NotiGlance Preview</string>
+    <string name="notification_listener_label">NotiGlance Preview</string>
+    <string name="widget_name">NotiGlance Preview</string>
+</resources>

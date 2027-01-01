@@ -9,6 +9,14 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -35,6 +43,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -42,11 +51,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -63,14 +67,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.vectorResource
 import io.github.ramenagii.notiglance.R
-import io.github.ramenagii.notiglance.widget.widgetIconRes
+import io.github.ramenagii.notiglance.widget.iconRes
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -94,7 +97,10 @@ import io.github.ramenagii.notiglance.service.NotiGlanceNotificationListenerServ
 import io.github.ramenagii.notiglance.ui.theme.Apple
 import io.github.ramenagii.notiglance.ui.theme.AppleType
 import io.github.ramenagii.notiglance.widget.NotiGlanceWidgetReceiver
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import io.github.ramenagii.notiglance.domain.model.AppRowModel
 import kotlinx.coroutines.launch
 import java.util.Date
 
@@ -104,7 +110,24 @@ private sealed interface Screen : java.io.Serializable {
     data object Onboarding : Screen { override val depth = 2 }
     data object Overview : Screen { override val depth = 0 }
     data class CategoryDetail(val category: CategoryId) : Screen { override val depth = 1 }
+    data class AppDetail(val packageName: String, val label: String) : Screen { override val depth = 1 }
     data object Settings : Screen { override val depth = 1 }
+}
+
+@Composable
+internal fun HoldLaunchWindow() {
+    // Keep Android's launch window until the first route is composed. Otherwise
+    // Android reports a blank frame as the first display on a fresh install.
+    val view = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.DisposableEffect(view) {
+        val observer = view.viewTreeObserver
+        val waitForRoute = android.view.ViewTreeObserver.OnPreDrawListener { false }
+        observer.addOnPreDrawListener(waitForRoute)
+        onDispose {
+            val current = if (observer.isAlive) observer else view.viewTreeObserver
+            current.removeOnPreDrawListener(waitForRoute)
+        }
+    }
 }
 
 @Composable
@@ -155,18 +178,7 @@ fun NotiGlanceApp(
 
     val destination = currentScreen
     if (destination == null) {
-        // Keep Android's launch window until the first route is composed. Otherwise
-        // Android reports a blank frame as the first display on a fresh install.
-        val view = androidx.compose.ui.platform.LocalView.current
-        androidx.compose.runtime.DisposableEffect(view) {
-            val observer = view.viewTreeObserver
-            val waitForRoute = android.view.ViewTreeObserver.OnPreDrawListener { false }
-            observer.addOnPreDrawListener(waitForRoute)
-            onDispose {
-                val current = if (observer.isAlive) observer else view.viewTreeObserver
-                current.removeOnPreDrawListener(waitForRoute)
-            }
-        }
+        HoldLaunchWindow()
         return
     }
     val goHome = { currentScreen = Screen.Overview }
@@ -179,6 +191,8 @@ fun NotiGlanceApp(
     BackHandler(enabled = destination.depth == 1) { goHome() }
 
     val stateHolder = rememberSaveableStateHolder()
+    val actions = remember(container) { ItemActions(container) }
+    Box(Modifier.fillMaxSize()) {
     AnimatedContent(
         targetState = destination,
         transitionSpec = {
@@ -217,15 +231,32 @@ fun NotiGlanceApp(
 
                 Screen.Overview -> OverviewScreen(
                     container = container,
+                    actions = actions,
                     accessGranted = accessGranted,
                     hidePreviews = hidePreviews,
                     onTogglePreviews = { hidePreviews = !hidePreviews },
                     onOpenCategory = { currentScreen = Screen.CategoryDetail(it) },
+                    onOpenApp = { currentScreen = Screen.AppDetail(it.packageName, it.appLabel) },
                     onOpenSettings = { currentScreen = Screen.Settings },
                     onEnableAccess = { currentScreen = Screen.Onboarding }
                 )
 
-                is Screen.CategoryDetail -> CategoryDetailScreen(container, screen.category, hidePreviews, goHome)
+                is Screen.CategoryDetail -> DetailScreen(
+                    container, actions, screen.category.displayName,
+                    icon = { Image(painterResource(screen.category.iconRes(Apple.colors.isMono)), null, Modifier.size(52.dp)) },
+                    items = { container.repository.observeCategoryItems(screen.category) },
+                    onCaughtUp = { container.repository.acknowledgeCategory(screen.category) },
+                    hidePreviews, goHome
+                )
+
+                is Screen.AppDetail -> DetailScreen(
+                    container, actions, screen.label,
+                    icon = { AppIcon(screen.packageName, screen.label, size = 52.dp) },
+                    items = { container.repository.observeAppItems(screen.packageName) },
+                    // New markers are tracked per category, so they can't be cleared for a single app.
+                    onCaughtUp = null,
+                    hidePreviews, goHome
+                )
 
                 Screen.Settings -> SettingsScreen(
                     container = container,
@@ -238,44 +269,60 @@ fun NotiGlanceApp(
             }
         }
     }
+    // Above the pages, so Undo stays available after going back.
+    UndoBar(
+        actions,
+        Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding()
+            .padding(start = 16.dp, end = 16.dp, bottom = 80.dp)
+    )
+    }
 }
 
 // ---- Overview -------------------------------------------------------------------------------
 
 private enum class InboxTab(val label: String) {
-    GROUPS("Categories"), RECENT("Recent"), PINNED("Pinned")
+    GROUPS("Groups"), RECENT("Recent"), PINNED("Pinned"), ARCHIVED("Archived")
 }
 
 @Composable
 private fun OverviewScreen(
     container: AppContainer,
+    actions: ItemActions,
     accessGranted: Boolean,
     hidePreviews: Boolean,
     onTogglePreviews: () -> Unit,
     onOpenCategory: (CategoryId) -> Unit,
+    onOpenApp: (AppRowModel) -> Unit,
     onOpenSettings: () -> Unit,
     onEnableAccess: () -> Unit
 ) {
     val context = LocalContext.current
     val snapshotFlow = remember { container.repository.observeOverviewSnapshot() }
     val snapshot by snapshotFlow.collectAsState(initial = null)
+    val byApp = remember { container.settingsStore.settingsFlow.map { it.groupByApp } }.collectAsState(initial = null).value
+    val apps = if (byApp == true) {
+        remember { container.repository.observeAppGroups() }.collectAsState(initial = null).value
+    } else null
     // Never serialize search terms into Android saved state.
     var query by remember(hidePreviews) { mutableStateOf("") }
     var tab by rememberSaveable { mutableStateOf(InboxTab.GROUPS) }
     val term = query.trim()
     val searching = term.isNotEmpty()
     val pinned = tab == InboxTab.PINNED && !searching
-    val results = if (searching || tab != InboxTab.GROUPS) key(term, pinned, hidePreviews) {
+    val archived = tab == InboxTab.ARCHIVED && !searching
+    val results = if (searching || tab != InboxTab.GROUPS) key(term, pinned, archived, hidePreviews) {
         remember {
             combine(
-                if (pinned) container.repository.observePinnedItems() else kotlinx.coroutines.flow.flow {
+                if (pinned) container.repository.observePinnedItems()
+                else if (archived) container.repository.observeArchivedItems()
+                else kotlinx.coroutines.flow.flow {
                     if (searching) kotlinx.coroutines.delay(150)
                     container.repository.searchItems(term, appOnly = searching && hidePreviews)
                         .collect { emit(it) }
                 },
                 container.repository.observeAckStates()
             ) { items, (global, categories) ->
-                items to items.filter { it.isNew(global.ackSequence, categories) }
+                items to items.filter { !it.isDismissedFromOverview && it.isNew(global.ackSequence, categories) }
                     .mapTo(mutableSetOf()) { it.notificationKey }
             }
         }.collectAsState(initial = null).value
@@ -292,30 +339,29 @@ private fun OverviewScreen(
             else -> "$count matches"
         }
         pinned -> results?.first?.size?.let { "$it pinned" } ?: " "
+        archived -> results?.first?.size?.let { "$it archived" } ?: " "
         tab == InboxTab.RECENT -> "Latest saved notifications"
         current == null -> " "
         !accessGranted && current.totalCount == 0 -> "Notification access is off"
         current.listenerStatus == ListenerStatus.DISCONNECTED && accessGranted -> "Reconnecting…"
-        newCount > 0 && current.globalAckWallTimeMs > 0L ->
-            "$newCount new since ${formatTime(context, current.globalAckWallTimeMs)}"
-        newCount > 0 -> "$newCount new · ${current.totalCount} saved"
-        current.totalCount > 0 -> "Caught up · ${current.totalCount} saved"
+        current.totalCount > 0 -> null // The hero below already says how many are new.
         else -> "No notifications yet"
     }
 
     BackHandler(enabled = query.isNotEmpty()) { query = "" }
 
+    val swipe = rememberSwipePrefs(container)
+    val entrance = rememberEntrance(tab, ready = if (tab == InboxTab.GROUPS) current != null else results != null)
     AppleScreen(
         title = if (searching) "Search" else "Inbox",
         listState = key(searching, tab) { rememberLazyListState() },
         subtitle = subtitle,
-        actions = { backdrop ->
-            GlassIconButton(
-                backdrop,
+        actions = {
+            TileIconButton(
                 if (hidePreviews) ImageVector.vectorResource(R.drawable.ic_eye_off) else ImageVector.vectorResource(R.drawable.ic_eye),
                 if (hidePreviews) "Show previews" else "Hide previews"
             ) { onTogglePreviews() }
-            GlassIconButton(backdrop, Icons.Outlined.Settings, "Settings", onOpenSettings)
+            TileIconButton(ImageVector.vectorResource(R.drawable.ic_settings), "Settings", onOpenSettings)
         },
         bottomBar = { backdrop ->
             Row(
@@ -329,9 +375,9 @@ private fun OverviewScreen(
             ) {
                 SearchField(query, { query = it }, backdrop, hidePreviews, Modifier.weight(1f))
                 AnimatedVisibility(
-                    visible = newCount > 0 && !searching && !pinned,
-                    enter = fadeIn(tween(240)),
-                    exit = fadeOut(tween(180))
+                    visible = newCount > 0 && !searching && !pinned && !archived,
+                    enter = fadeIn(tween(240)) + expandHorizontally(appleSpring()),
+                    exit = fadeOut(tween(180)) + shrinkHorizontally(appleSpring())
                 ) {
                     PrimaryButton("Caught up", onClick = {
                         container.appScope.launch {
@@ -374,6 +420,7 @@ private fun OverviewScreen(
                     if (searching) EmptyMessage("No matches",
                         if (hidePreviews) "Previews are hidden. Search by app name or tap the eye to search messages."
                         else "Try an app name, sender or keyword.")
+                    else if (archived) EmptyMessage("Nothing archived", "Swipe a notification ${swipe.fileSide} to put it here.", R.drawable.glance_archive)
                     else if (pinned) EmptyMessage("Nothing pinned", "Open a notification’s options and choose Pin to keep it here.")
                     else EmptyMessage("Nothing saved", "Your latest notifications will appear here.")
                 }
@@ -383,21 +430,59 @@ private fun OverviewScreen(
                     { it.notificationKey in newKeys },
                     { openItem(container, context, it) },
                     { menuTarget = it },
-                    hidePreviews
+                    actions, entrance, hidePreviews, swipe
                 )
+                if (!searching) item {
+                    SectionFooter(
+                        if (archived) "Swipe ${swipe.fileSide} to move back to the inbox, ${swipe.deleteSide} to delete. Archived items are removed when your history limit is reached."
+                        else "Swipe ${swipe.fileSide} to archive, ${swipe.deleteSide} to delete."
+                    )
+                }
             }
             return@AppleScreen
         }
         if (current != null) {
-            itemsIndexed(current.categories, key = { _, row -> row.category }) { _, row ->
-                InsetGroup(Modifier.padding(bottom = 10.dp)) {
-                    CategoryCell(row, hidePreviews) { onOpenCategory(row.category) }
+            item(key = "hero") {
+                InboxHero(
+                    newCount = newCount,
+                    detail = if (newCount > 0 && current.globalAckWallTimeMs > 0L)
+                        "Since ${formatTime(context, current.globalAckWallTimeMs)} · ${current.totalCount} saved"
+                    else "${current.totalCount} saved",
+                    modifier = Modifier.entrance(entrance, 0).padding(bottom = 14.dp)
+                )
+            }
+            if (byApp == null) return@AppleScreen
+            item(key = "grouping") {
+                SegmentedControl(
+                    listOf(false, true), byApp, { if (it) "By app" else "By type" },
+                    { container.appScope.launch { container.settingsStore.setGroupByApp(it) } },
+                    Modifier.entrance(entrance, 1).padding(bottom = 14.dp)
+                )
+            }
+            if (byApp) {
+                itemsIndexed(apps.orEmpty(), key = { _, row -> row.packageName }) { i, row ->
+                    InsetGroup(Modifier.entrance(entrance, i + 2).padding(bottom = 10.dp)) {
+                        GroupCell(
+                            { AppIcon(row.packageName, row.appLabel) }, row.appLabel,
+                            row.totalCount, row.newCount, row.latestTimestampMs, row.previewLines, hidePreviews
+                        ) { onOpenApp(row) }
+                    }
+                }
+                return@AppleScreen
+            }
+            itemsIndexed(current.categories, key = { _, row -> row.category }) { i, row ->
+                InsetGroup(Modifier.entrance(entrance, i + 1).padding(bottom = 10.dp)) {
+                    GroupCell(
+                        { Image(painterResource(row.category.iconRes(Apple.colors.isMono)), null, Modifier.size(46.dp)) },
+                        row.category.displayName,
+                        row.totalCount, row.newCount, row.latestTimestampMs, row.previewLines, hidePreviews
+                    ) { onOpenCategory(row.category) }
                 }
             }
         }
     }
 
-    menuTarget?.let { ItemMenu(container, it, hidePreviews) { menuTarget = null } }
+    menuTarget?.let { ItemMenu(container, actions, it, hidePreviews) { menuTarget = null } }
 }
 
 @Composable
@@ -413,8 +498,9 @@ private fun InboxWelcome(
     InsetGroup {
         Column(Modifier.fillMaxWidth().padding(20.dp)) {
             Image(
-                painterResource(R.drawable.glance_mail), null,
-                Modifier.fillMaxWidth().height(96.dp)
+                painterResource(R.drawable.glance_peek), null, colorFilter = Apple.artFilter, modifier =
+                // The art is cut flat on the right, so it leans in from the card edge.
+                Modifier.align(Alignment.End).offset(x = 20.dp).height(120.dp)
             )
             Spacer(Modifier.size(12.dp))
             Text(
@@ -457,10 +543,10 @@ private fun SearchField(
     val c = Apple.colors
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     Row(
-        modifier.heightIn(min = 50.dp).glass(backdrop, CircleShape).padding(start = 16.dp),
+        modifier.heightIn(min = 54.dp).glass(backdrop, CircleShape).padding(start = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(Icons.Rounded.Search, contentDescription = null, tint = c.secondaryLabel, modifier = Modifier.size(20.dp))
+        Icon(ImageVector.vectorResource(R.drawable.ic_search), contentDescription = null, tint = c.secondaryLabel, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(8.dp))
         BasicTextField(
             value = query,
@@ -482,7 +568,7 @@ private fun SearchField(
         )
         if (query.isNotEmpty()) {
             PressableBox(onClick = { onChange("") }, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Rounded.Close, "Clear search", tint = c.secondaryLabel, modifier = Modifier.size(20.dp))
+                Icon(ImageVector.vectorResource(R.drawable.ic_close), "Clear search", tint = c.secondaryLabel, modifier = Modifier.size(20.dp))
             }
         } else {
             Spacer(Modifier.width(16.dp))
@@ -500,55 +586,65 @@ private fun <T> InboxTabs(options: List<T>, selected: T, label: (T) -> String, o
     ) {
         options.forEach { option ->
             val active = selected == option
+            val fill by animateColorAsState(if (active) c.tint else c.tile, tween(180), label = "tabFill")
+            val text by animateColorAsState(if (active) c.onTint else c.label, tween(180), label = "tabText")
             Box(
-                Modifier.clip(CircleShape).background(if (active) c.label else c.cell)
+                Modifier.clip(CircleShape).background(fill)
                     .selectable(active, role = Role.Tab, onClick = { onSelect(option) })
-                    .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+                    .heightIn(min = 48.dp).padding(horizontal = 13.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(label(option), style = AppleType.subhead.copy(fontWeight = FontWeight.SemiBold),
-                    color = if (active) c.background else c.label)
+                    color = text)
             }
         }
     }
 }
 
-private val CategoryId.accent: Color
-    get() = when (this) {
-        CategoryId.PEOPLE -> Color(0xFF0069D9)
-        CategoryId.WORK -> Color(0xFF6951C7)
-        CategoryId.MONEY -> Color(0xFF087D58)
-        CategoryId.DELIVERIES -> Color(0xFFBA530B)
-        CategoryId.UPDATES -> Color(0xFFB73373)
-        CategoryId.OTHERS -> Color(0xFF596579)
-    }
-
 @Composable
-private fun CategoryCell(row: CategoryRowModel, hidePreviews: Boolean, onClick: () -> Unit) {
+private fun GroupCell(
+    icon: @Composable () -> Unit,
+    title: String,
+    totalCount: Int,
+    newCount: Int,
+    latestTimestampMs: Long,
+    previewLines: List<String>,
+    hidePreviews: Boolean,
+    onClick: () -> Unit
+) {
     val c = Apple.colors
     Cell(onClick = onClick) {
         Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Image(painterResource(row.category.widgetIconRes), null, Modifier.size(36.dp))
-                Spacer(Modifier.width(10.dp))
+                icon()
+                Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(row.category.displayName, style = AppleType.headline.copy(fontSize = 18.sp), color = c.label)
-                    Text("${row.totalCount} saved · ${formatRelativeTime(row.latestTimestampMs)}",
+                    Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = AppleType.headline.copy(fontSize = 18.sp), color = c.label)
+                    Text("${totalCount} saved · ${formatRelativeTime(latestTimestampMs)}",
                         style = AppleType.footnote, color = c.secondaryLabel)
                 }
-                if (row.hasNew) {
-                    Text("+${row.newCount}", style = AppleType.subhead.copy(fontWeight = FontWeight.Bold),
-                        color = Color.White,
-                        modifier = Modifier.background(row.category.accent, CircleShape)
-                            .padding(horizontal = 10.dp, vertical = 3.dp)
-                            .semantics { contentDescription = "${row.newCount} new" })
-                    Spacer(Modifier.width(4.dp))
+                AnimatedContent(
+                    targetState = newCount,
+                    transitionSpec = {
+                        (fadeIn(tween(160)) + scaleIn(appleSpring(), initialScale = 0.6f)) togetherWith
+                            (fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.6f))
+                    },
+                    contentAlignment = Alignment.CenterEnd,
+                    label = "newBadge"
+                ) { count ->
+                    if (count > 0) {
+                        Text("+$count", style = AppleType.subhead.copy(fontWeight = FontWeight.Bold),
+                            color = c.onTint,
+                            modifier = Modifier.padding(end = 4.dp).background(c.tint, CircleShape)
+                                .padding(horizontal = 10.dp, vertical = 3.dp)
+                                .semantics { contentDescription = "$count new" })
+                    }
                 }
                 Chevron()
             }
-            if (!hidePreviews && row.previewLines.isNotEmpty()) {
+            if (!hidePreviews && previewLines.isNotEmpty()) {
                 Spacer(Modifier.size(10.dp))
-                row.previewLines.take(2).forEach { preview ->
+                previewLines.take(2).forEach { preview ->
                     val split = preview.indexOf(" · ")
                     val line = buildAnnotatedString {
                         if (split > 0) {
@@ -567,9 +663,10 @@ private fun CategoryCell(row: CategoryRowModel, hidePreviews: Boolean, onClick: 
 }
 
 @Composable
-private fun EmptyMessage(title: String, body: String) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 36.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Image(painterResource(R.drawable.glance_mail), null, Modifier.size(144.dp, 72.dp))
+private fun EmptyMessage(title: String, body: String, art: Int = R.drawable.glance_mail) {
+    val entrance = rememberEntrance(title)
+    Column(Modifier.entrance(entrance, 0).fillMaxWidth().padding(vertical = 36.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Image(painterResource(art), null, colorFilter = Apple.artFilter, modifier = Modifier.size(176.dp, 88.dp))
         Spacer(Modifier.size(12.dp))
         Text(title, style = AppleType.title, color = Apple.colors.label)
         Text(
@@ -589,20 +686,24 @@ private enum class DetailFilter(val label: String) {
 }
 
 @Composable
-private fun CategoryDetailScreen(
+private fun DetailScreen(
     container: AppContainer,
-    category: CategoryId,
+    actions: ItemActions,
+    title: String,
+    icon: @Composable () -> Unit,
+    items: () -> Flow<List<NotificationItem>>,
+    onCaughtUp: (suspend () -> Unit)?,
     hidePreviews: Boolean,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
-    val itemsFlow = remember(category) { container.repository.observeCategoryItems(category) }
+    val itemsFlow = remember { items() }
     val loaded by itemsFlow.collectAsState(initial = null)
     val ackFlow = remember { container.repository.observeAckStates() }
     val acks by ackFlow.collectAsState(initial = AckStateEntity("GLOBAL", 0L, 0L) to emptyMap())
     var menuTarget by remember { mutableStateOf<NotificationItem?>(null) }
 
-    var filter by rememberSaveable(category) { mutableStateOf(DetailFilter.ALL) }
+    var filter by rememberSaveable { mutableStateOf(DetailFilter.ALL) }
     val all = loaded.orEmpty()
     val allNew = all.filter { it.isNew(acks.first.ackSequence, acks.second) }
     val filtered = when (filter) {
@@ -613,22 +714,25 @@ private fun CategoryDetailScreen(
     }
     val (newItems, earlier) = filtered.partition { it.isNew(acks.first.ackSequence, acks.second) }
 
+    val swipe = rememberSwipePrefs(container)
+    val entrance = rememberEntrance(filter, ready = loaded != null)
     AppleScreen(
-        title = category.displayName,
+        title = title,
+        leading = icon,
         listState = key(filter) { rememberLazyListState() },
         subtitle = if (loaded == null) null else "${allNew.size} new · ${all.size} saved",
         onBack = onBack,
-        actions = { backdrop ->
-            if (allNew.isNotEmpty() && (filter == DetailFilter.ALL || filter == DetailFilter.NEW)) {
+        actions = {
+            if (onCaughtUp != null && allNew.isNotEmpty() && (filter == DetailFilter.ALL || filter == DetailFilter.NEW)) {
                 PressableBox(
                     onClick = {
                         container.appScope.launch {
-                            container.repository.acknowledgeCategory(category)
+                            onCaughtUp()
                             container.widgetRefresher.refreshImmediate()
                         }
                     },
-                    modifier = Modifier.heightIn(min = 48.dp).glass(backdrop, CircleShape).padding(horizontal = 16.dp)
-                ) { Text("Caught up", style = AppleType.headline, color = Apple.colors.label) }
+                    modifier = Modifier.heightIn(min = 48.dp).clip(CircleShape).background(Apple.colors.tile).padding(horizontal = 18.dp)
+                ) { Text("Caught up", style = AppleType.headline, color = Apple.colors.tint) }
             }
         }
     ) {
@@ -638,24 +742,43 @@ private fun CategoryDetailScreen(
                 when (filter) {
                     DetailFilter.NEW -> EmptyMessage("Caught up", "All saved notifications are still available under All.")
                     DetailFilter.PINNED -> EmptyMessage("Nothing pinned", "Use the options menu on a notification to pin it.")
-                    DetailFilter.SHADE -> EmptyMessage("Shade is clear", "No saved items in this category are in the notification shade.")
+                    DetailFilter.SHADE -> EmptyMessage("Shade is clear", "No saved items here are in the notification shade.")
                     else -> Unit
                 }
             }
         } else if (loaded?.isEmpty() == true) {
-            item { EmptyMessage("Nothing saved", "${category.displayName} notifications will show up here.") }
+            item { EmptyMessage("Nothing saved", "$title notifications will show up here.") }
         }
         if (newItems.isNotEmpty()) {
             item { SectionHeader("New · ${newItems.size}") }
-            notificationRows(newItems, { true }, { openItem(container, context, it) }, { menuTarget = it }, hidePreviews)
+            notificationRows(newItems, { true }, { openItem(container, context, it) }, { menuTarget = it }, actions, entrance, hidePreviews, swipe)
         }
         if (earlier.isNotEmpty()) {
             item { SectionHeader("Earlier · ${earlier.size}") }
-            notificationRows(earlier, { false }, { openItem(container, context, it) }, { menuTarget = it }, hidePreviews)
+            notificationRows(earlier, { false }, { openItem(container, context, it) }, { menuTarget = it }, actions, entrance, hidePreviews, swipe, hint = newItems.isEmpty())
         }
+        if (filtered.isNotEmpty()) item { SectionFooter("Swipe ${swipe.fileSide} to archive, ${swipe.deleteSide} to delete.") }
     }
 
-    menuTarget?.let { ItemMenu(container, it, hidePreviews) { menuTarget = null } }
+    menuTarget?.let { ItemMenu(container, actions, it, hidePreviews) { menuTarget = null } }
+}
+
+private class SwipePrefs(val swapped: Boolean, val onHintShown: (() -> Unit)?) {
+    val fileSide get() = if (swapped) "left" else "right"
+    val deleteSide get() = if (swapped) "right" else "left"
+}
+
+@Composable
+private fun rememberSwipePrefs(container: AppContainer): SwipePrefs {
+    val settings = container.settingsStore.settingsFlow.collectAsState(initial = null).value
+    return remember(settings?.swapSwipes, settings?.swipeHintSeen) {
+        SwipePrefs(
+            swapped = settings?.swapSwipes == true,
+            onHintShown = if (settings?.swipeHintSeen == false) {
+                { container.appScope.launch { container.settingsStore.setSwipeHintSeen() } }
+            } else null
+        )
+    }
 }
 
 private fun LazyListScope.notificationRows(
@@ -663,37 +786,58 @@ private fun LazyListScope.notificationRows(
     isNew: (NotificationItem) -> Boolean,
     onOpen: (NotificationItem) -> Unit,
     onMenu: (NotificationItem) -> Unit,
-    hidePreviews: Boolean = false
+    actions: ItemActions,
+    entrance: Entrance,
+    hidePreviews: Boolean,
+    swipe: SwipePrefs,
+    hint: Boolean = true
 ) {
     itemsIndexed(list, key = { _, item -> item.notificationKey }) { i, item ->
-        Column(
-            Modifier
-                .clip(groupShape(i, list.size))
-                .background(Apple.colors.cell)
+        val remove = deleteAction { actions.delete(item, SWIPE_EXIT_MS) }
+        val file = if (item.isDismissedFromOverview) unarchiveAction { actions.unarchive(item, SWIPE_EXIT_MS) }
+        else archiveAction { actions.archive(item, SWIPE_EXIT_MS) }
+        SwipeRow(
+            right = if (swipe.swapped) remove else file, left = if (swipe.swapped) file else remove,
+            onHintShown = swipe.onHintShown.takeIf { hint && i == 0 },
+            modifier = Modifier.entrance(entrance, i)
         ) {
-            if (i > 0) Separator(inset = 16.dp)
-            NotificationCell(item, isNew(item), hidePreviews, { onOpen(item) }, { onMenu(item) })
+            Column {
+                NotificationCell(item, isNew(item), hidePreviews, { onOpen(item) }, { onMenu(item) },
+                    // Swiping isn't available to screen reader or switch users.
+                    Modifier.semantics {
+                        customActions = listOf(
+                            CustomAccessibilityAction(if (item.isDismissedFromOverview) "Move to inbox" else "Archive") {
+                                if (item.isDismissedFromOverview) actions.unarchive(item) else actions.archive(item)
+                                true
+                            },
+                            CustomAccessibilityAction("Delete") { actions.delete(item); true }
+                        )
+                    })
+            }
         }
     }
 }
 
 @Composable
-private fun NotificationCell(item: NotificationItem, isNew: Boolean, hidePreviews: Boolean, onOpen: () -> Unit, onMenu: () -> Unit) {
+private fun NotificationCell(item: NotificationItem, isNew: Boolean, hidePreviews: Boolean, onOpen: () -> Unit, onMenu: () -> Unit, modifier: Modifier = Modifier) {
     val c = Apple.colors
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Cell(modifier = Modifier.weight(1f), onClick = onOpen) {
-            Column(Modifier.weight(1f).padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Cell(modifier = modifier.weight(1f), onClick = onOpen) {
+            Image(painterResource(item.category.iconRes(Apple.colors.isMono)), item.category.displayName, Modifier.size(44.dp))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f).padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Image(painterResource(item.category.widgetIconRes), item.category.displayName, Modifier.size(24.dp))
-                    Spacer(Modifier.width(8.dp))
                     Text(item.appLabel, style = AppleType.footnote.copy(fontWeight = FontWeight.SemiBold),
                         color = c.secondaryLabel, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (item.isDismissedFromOverview) {
+                        Icon(ImageVector.vectorResource(R.drawable.ic_archive), "Archived", tint = c.secondaryLabel, modifier = Modifier.size(16.dp))
+                    }
                     if (item.isPinned) {
                         Icon(ImageVector.vectorResource(R.drawable.ic_pin), "Pinned", tint = c.secondaryLabel, modifier = Modifier.size(16.dp))
                     }
                     if (isNew) {
-                        Text("New", color = c.tint, style = AppleType.footnote.copy(fontWeight = FontWeight.Bold),
-                            modifier = Modifier.padding(start = 6.dp))
+                        Box(Modifier.padding(start = 6.dp).size(9.dp).background(c.tint, CircleShape)
+                            .semantics { contentDescription = "New" })
                     }
                     Text(formatRelativeTime(item.lastUpdatedAtMs), style = AppleType.footnote, color = c.secondaryLabel,
                         modifier = Modifier.padding(start = 8.dp))
@@ -715,9 +859,8 @@ private fun NotificationCell(item: NotificationItem, isNew: Boolean, hidePreview
 }
 
 @Composable
-private fun ItemMenu(container: AppContainer, item: NotificationItem, hidePreviews: Boolean = false, onDismiss: () -> Unit) {
+private fun ItemMenu(container: AppContainer, actions: ItemActions, item: NotificationItem, hidePreviews: Boolean = false, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    var confirmingDelete by remember(item.notificationKey) { mutableStateOf(false) }
     var confirmingHide by remember(item.notificationKey) { mutableStateOf(false) }
     var choosingCategory by remember(item.notificationKey) { mutableStateOf(false) }
     // appScope, because this dialog leaves composition as soon as an action is picked
@@ -729,19 +872,7 @@ private fun ItemMenu(container: AppContainer, item: NotificationItem, hidePrevie
         onDismiss()
     }
 
-    if (confirmingDelete) {
-        AppleAlert(
-            title = "Delete saved alert?",
-            message = "This removes the saved alert from NotiGlance. You can’t undo it.",
-            actions = listOf(
-                AlertAction("Delete", destructive = true) {
-                    run { container.repository.deleteItem(item.notificationKey) }
-                },
-                AlertAction("Cancel", bold = true, onClick = onDismiss)
-            ),
-            onDismiss = onDismiss
-        )
-    } else if (confirmingHide) {
+    if (confirmingHide) {
         AppleAlert(
             title = "Hide ${item.appLabel}?",
             message = "This deletes all saved notifications from this app, including pins. New ones will be ignored until you unhide the app in Settings.",
@@ -772,6 +903,8 @@ private fun ItemMenu(container: AppContainer, item: NotificationItem, hidePrevie
                 AlertAction(if (item.isPinned) "Unpin" else "Pin") {
                     run { container.repository.togglePin(item.notificationKey, !item.isPinned) }
                 },
+                if (item.isDismissedFromOverview) AlertAction("Move to inbox") { actions.unarchive(item); onDismiss() }
+                else AlertAction("Archive") { actions.archive(item); onDismiss() },
                 AlertAction("Move ${item.appLabel} to…") { choosingCategory = true },
                 AlertAction("Notification settings") {
                     onDismiss()
@@ -782,7 +915,7 @@ private fun ItemMenu(container: AppContainer, item: NotificationItem, hidePrevie
                     }
                 },
                 AlertAction("Hide ${item.appLabel}…") { confirmingHide = true },
-                AlertAction("Delete…", destructive = true) { confirmingDelete = true },
+                AlertAction("Delete", destructive = true) { actions.delete(item); onDismiss() },
                 AlertAction("Cancel", bold = true, onClick = onDismiss)
             ),
             onDismiss = onDismiss
@@ -808,15 +941,13 @@ private fun SettingsScreen(
     val listenerStatus by container.repository.listenerStatus.collectAsState()
     var confirmClear by remember { mutableStateOf(false) }
 
+    val entrance = rememberEntrance()
     AppleScreen(title = "Settings", onBack = onBack) {
-        item {
+        pageItem(entrance, 0) {
             val connected = accessGranted && listenerStatus == ListenerStatus.CONNECTED
             InsetGroup {
                 Cell(onClick = { openNotificationAccessSettings(context) }) {
-                    Box(Modifier.size(42.dp).background(if (connected) c.tint else c.fill, CircleShape),
-                        contentAlignment = Alignment.Center) {
-                        Icon(Icons.Outlined.Notifications, null, tint = if (connected) c.onTint else c.label)
-                    }
+                    IconTile(ImageVector.vectorResource(R.drawable.ic_bell))
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text("Notification access", style = AppleType.headline, color = c.label)
@@ -833,7 +964,22 @@ private fun SettingsScreen(
                 }
             }
         }
-        item {
+        pageItem(entrance, 1) {
+            SectionHeader("Look")
+            SegmentedControl(listOf(false, true), c.isMono, { if (it) "Black & white" else "Blue" }, {
+                container.appScope.launch { container.setMonochrome(it) }
+            })
+            SectionFooter("Also changes the widget. Light or dark follows your phone.")
+            SectionHeader("Swipe actions")
+            InsetGroup {
+                ToggleRow("Swap swipe directions", settings.swapSwipes) {
+                    container.appScope.launch { container.settingsStore.setSwapSwipes(it) }
+                }
+            }
+            SectionFooter(
+                if (settings.swapSwipes) "Left archives, right deletes."
+                else "Right archives, left deletes. Swap them if the Back gesture gets in the way."
+            )
             SectionHeader("Notification shade")
             InsetGroup {
                 ToggleRow("Dismiss after saving", settings.dismissAfterSavingSinceMs != null) {
@@ -847,7 +993,7 @@ private fun SettingsScreen(
                 "For fewer interruptions, choose Notification settings from an item’s menu and set alerts to Silent. Keep notifications enabled."
             )
         }
-        item {
+        pageItem(entrance, 2) {
             SectionHeader("Home screen widget")
             WidgetPreviewCard(themeMode = settings.widgetThemeMode, compact = true, hidePreviews = settings.hideWidgetPreviews)
             Spacer(Modifier.size(12.dp))
@@ -867,7 +1013,7 @@ private fun SettingsScreen(
             }
             SectionFooter("Hide message text on the home screen. The eye in Inbox controls previews inside the app.")
         }
-        item {
+        pageItem(entrance, 3) {
             SectionHeader("Privacy and filters")
             InsetGroup {
                 ToggleRow("Skip verification codes", settings.hideSensitiveOtp) {
@@ -880,7 +1026,7 @@ private fun SettingsScreen(
             }
             SectionFooter("Skipped alerts aren't saved. Changes apply to incoming notifications.")
         }
-        item {
+        pageItem(entrance, 4) {
             SectionHeader("Keep history for")
             SegmentedControl(
                 listOf(1, 3, 7, 14, 30),
@@ -891,7 +1037,7 @@ private fun SettingsScreen(
         }
         item { SectionFooter("Pinned notifications stay until you unpin or delete them.") }
         if (rules.isNotEmpty()) {
-            item {
+            pageItem(entrance, 5) {
                 SectionHeader("App rules")
                 InsetGroup {
                     rules.forEachIndexed { i, rule ->
@@ -920,9 +1066,11 @@ private fun SettingsScreen(
             }
         }
         if (BuildConfig.DEBUG) {
-            item {
+            pageItem(entrance, 6) {
                 fun inject(vararg batches: List<RawNotificationInput>) {
                     container.appScope.launch {
+                        // Samples reuse their keys. Forget earlier deletions so they can be added again.
+                        batches.forEach { batch -> batch.forEach { container.repository.onNotificationRemovedFromShade(it.notificationKey) } }
                         batches.forEach { container.repository.ingestBatch(it) }
                         container.widgetRefresher.refreshImmediate()
                     }
@@ -944,7 +1092,7 @@ private fun SettingsScreen(
                 }
             }
         }
-        item {
+        pageItem(entrance, 7) {
             Spacer(Modifier.size(24.dp))
             InsetGroup {
                 SettingRow("Show introduction", titleColor = c.tint, onClick = onReplayOnboarding)
@@ -972,6 +1120,9 @@ private fun SettingsScreen(
         )
     }
 }
+
+private fun LazyListScope.pageItem(entrance: Entrance, index: Int, content: @Composable () -> Unit) =
+    item { Column(Modifier.entrance(entrance, index)) { content() } }
 
 // ---- Helpers --------------------------------------------------------------------------------
 

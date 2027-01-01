@@ -50,12 +50,13 @@ class WidgetRenderTest {
 
     private class Host(
         private val snapshot: WidgetOverviewSnapshot,
-        private val mode: WidgetThemeMode
+        private val mode: WidgetThemeMode,
+        private val monochrome: Boolean
     ) : GlanceAppWidget() {
         override val sizeMode = SizeMode.Exact
         override suspend fun provideGlance(context: Context, id: GlanceId) = provideContent {
             val h = LocalSize.current.height.value
-            WidgetSurface(context, snapshot, resolveWidgetThemeTokens(mode), h, compact = h < 170f)
+            WidgetSurface(context, snapshot, resolveWidgetThemeTokens(mode, monochrome), h, compact = h < 170f)
         }
     }
 
@@ -66,7 +67,8 @@ class WidgetRenderTest {
         caughtUp: Boolean = false,
         widthDp: Int = 320,
         hidden: Boolean = false,
-        status: ListenerStatus = ListenerStatus.CONNECTED
+        status: ListenerStatus = ListenerStatus.CONNECTED,
+        monochrome: Boolean = false
     ) = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val all = CategoryId.FIXED_ORDER.mapIndexed { i, cat ->
@@ -78,7 +80,7 @@ class WidgetRenderTest {
             all.take(max), all.drop(max).sumOf { it.totalCount }, all.drop(max).sumOf { it.newCount },
             status, 0L
         )
-        val views = Host(snapshot, mode).compose(context, size = DpSize(widthDp.dp, heightDp.dp))
+        val views = Host(snapshot, mode, monochrome).compose(context, size = DpSize(widthDp.dp, heightDp.dp))
         val parent = FrameLayout(context)
         val view = views.apply(context, parent)
         parent.addView(view, FrameLayout.LayoutParams(-1, -1))
@@ -148,4 +150,8 @@ class WidgetRenderTest {
     @Test fun standardDark() = check("standard-dark", 260, WidgetThemeMode.OBSIDIAN)
     @Test fun tallLight() = check("tall-light", 360, WidgetThemeMode.CERAMIC)
     @Test fun caughtUpAuto() = check("caught-up-auto", 260, WidgetThemeMode.SYSTEM, caughtUp = true)
+
+    @Test fun monochromeLight() = check("mono-light", 260, WidgetThemeMode.CERAMIC, monochrome = true)
+
+    @Test fun monochromeDark() = check("mono-dark", 260, WidgetThemeMode.OBSIDIAN, monochrome = true)
 }

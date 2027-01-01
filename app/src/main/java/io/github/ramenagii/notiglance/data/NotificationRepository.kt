@@ -3,11 +3,14 @@ package io.github.ramenagii.notiglance.data
 import androidx.room.withTransaction
 import io.github.ramenagii.notiglance.data.db.AckStateEntity
 import io.github.ramenagii.notiglance.data.db.AppRuleEntity
+import io.github.ramenagii.notiglance.data.db.DeletedAlertEntity
 import io.github.ramenagii.notiglance.data.db.NotiGlanceDatabase
 import io.github.ramenagii.notiglance.data.db.NotificationRecordEntity
 import io.github.ramenagii.notiglance.data.db.SequenceCounterEntity
 import io.github.ramenagii.notiglance.data.prefs.SettingsStore
 import io.github.ramenagii.notiglance.domain.engine.AdaptiveDensityEngine
+import io.github.ramenagii.notiglance.domain.engine.AppGrouping
+import io.github.ramenagii.notiglance.domain.model.AppRowModel
 import io.github.ramenagii.notiglance.domain.engine.NotificationClassifier
 import io.github.ramenagii.notiglance.domain.engine.NotificationNormalizer
 import io.github.ramenagii.notiglance.domain.engine.OtpDetector
@@ -33,6 +36,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import java.util.concurrent.TimeUnit
 
+/** Opaque handle that keeps deleted rows in memory while Undo is offered. */
+class DeletedItems internal constructor(internal val records: List<NotificationRecordEntity>)
+
 class NotificationRepository(
     database: Lazy<NotiGlanceDatabase>,
     private val settingsStore: SettingsStore,
@@ -46,6 +52,7 @@ class NotificationRepository(
 
     private val db by database
     private val notificationDao by lazy { db.notificationDao() }
+    private val deletedAlertDao by lazy { db.deletedAlertDao() }
     private val ackStateDao by lazy { db.ackStateDao() }
     private val appRuleDao by lazy { db.appRuleDao() }
     private val sequenceDao by lazy { db.sequenceDao() }
@@ -110,17 +117,41 @@ class NotificationRepository(
 
     fun observeCategoryItems(category: CategoryId): Flow<List<NotificationItem>> = observeStorage {
         notificationDao.observeByCategory(category.name).map { list ->
+            // Drop archived rows last, or a group summary would reappear once its messages are archived.
             NotificationNormalizer.filterRedundantGroupSummaries(list.map { it.toDomain() })
+                .filter { !it.isDismissedFromOverview }
         }
+    }
+
+    fun observeAppItems(packageName: String): Flow<List<NotificationItem>> = observeStorage {
+        notificationDao.observeByPackage(packageName).map { list ->
+            NotificationNormalizer.filterRedundantGroupSummaries(list.map { it.toDomain() })
+                .filter { !it.isDismissedFromOverview }
+        }
+    }
+
+    fun observeAppGroups(): Flow<List<AppRowModel>> = observeStorage {
+        combine(
+            notificationDao.observeOverviewRecords(clockMs() - TimeUnit.HOURS.toMillis(24)),
+            observeAckStates()
+        ) { records, (globalAck, catAcks) ->
+            AppGrouping.group(records.map { it.toDomain() }, globalAck.ackSequence, catAcks)
+        }
+    }
+
+    fun observeArchivedItems(): Flow<List<NotificationItem>> = observeStorage {
+        notificationDao.observeArchived().map { rows -> rows.map { it.toDomain() } }
     }
 
     fun observePinnedItems(): Flow<List<NotificationItem>> = observeStorage {
         notificationDao.observePinned().map { rows -> rows.map { it.toDomain() } }
     }
 
+    /** An empty query lists recent items without the archive. An actual search covers the archive too. */
     fun searchItems(query: String, appOnly: Boolean = false): Flow<List<NotificationItem>> = observeStorage {
         notificationDao.search(query.trim(), appOnly = appOnly).map { list ->
             NotificationNormalizer.filterRedundantGroupSummaries(list.map { it.toDomain() })
+                .filter { query.isNotBlank() || !it.isDismissedFromOverview }
         }
     }
 
@@ -158,7 +189,6 @@ class NotificationRepository(
             preview = normalizedPreview,
             senderName = input.senderName
         )
-        val conversationKey = NotificationNormalizer.computeConversationKey(input)
 
         return db.withTransaction {
             // Serialize with hide/delete and recategorization so a delayed post cannot
@@ -166,8 +196,28 @@ class NotificationRepository(
             val rule = appRuleDao.getRule(input.packageName)?.toDomain()
             if (rule?.isHidden == true) return@withTransaction IngestOutcome.IgnoredHiddenApp
             val classification = NotificationClassifier.classify(input, rule)
+            val conversationKey = NotificationNormalizer.computeConversationKey(input, classification.category)
+            val deleted = deletedAlertDao.get(input.notificationKey)
+            val deletedConversation = if (input.isGroupSummary) null
+            else deletedAlertDao.getLatestByConversationKey(conversationKey)
+            if ((deleted != null && deleted.isActiveInShade && deleted.contentHash == contentHash) ||
+                (deletedConversation != null && input.postTimeMs <= deletedConversation.lastUpdatedAtMs)
+            ) {
+                // Mark this key too: an older alert from the chat can outlive the one that was deleted.
+                deletedAlertDao.upsert(
+                    DeletedAlertEntity(input.notificationKey, contentHash, conversationKey, input.postTimeMs, true)
+                )
+                return@withTransaction IngestOutcome.IgnoredDeleted
+            }
+            if (deleted != null) deletedAlertDao.delete(input.notificationKey)
             val matched = notificationDao.getByKey(input.notificationKey)
                 ?: if (!input.isGroupSummary) notificationDao.getLatestByConversationKey(conversationKey) else null
+            if (matched != null && matched.notificationKey != input.notificationKey &&
+                input.postTimeMs < matched.lastUpdatedAtMs
+            ) {
+                // Reconnecting replays the whole shade. An older alert must not replace newer text.
+                return@withTransaction IngestOutcome.DeduplicatedNoChange(matched.notificationKey)
+            }
             // A conversation can move to a new Android key. Keep its history and pin, but
             // follow the latest key for taps and shade removals, including identical reposts.
             val keyChanged = matched != null && matched.notificationKey != input.notificationKey
@@ -240,7 +290,10 @@ class NotificationRepository(
      * and WITHOUT altering its acknowledgment status.
      */
     suspend fun onNotificationRemovedFromShade(notificationKey: String) {
-        notificationDao.markInactiveInShade(notificationKey)
+        db.withTransaction {
+            notificationDao.markInactiveInShade(notificationKey)
+            deletedAlertDao.markInactive(notificationKey)
+        }
     }
 
     suspend fun reconcileActiveShadeKeys(currentlyActiveKeys: Set<String>) {
@@ -250,6 +303,7 @@ class NotificationRepository(
                 notificationDao.markInactiveInShade(key)
             }
         }
+        deletedAlertDao.getKeys().forEach { if (it !in currentlyActiveKeys) deletedAlertDao.delete(it) }
     }
 
     /**
@@ -341,8 +395,45 @@ class NotificationRepository(
         notificationDao.setPinned(notificationKey, pinned)
     }
 
-    suspend fun deleteItem(notificationKey: String) {
-        notificationDao.deleteByKey(notificationKey)
+    /** False when the item changed after the user saw it, so new content is never hidden unread. */
+    suspend fun archiveItem(item: NotificationItem): Boolean =
+        notificationDao.archive(item.notificationKey, item.lastEventSequence) > 0
+
+    suspend fun unarchiveItem(notificationKey: String, pinned: Boolean = false): Boolean =
+        notificationDao.unarchive(notificationKey, pinned) > 0
+
+    /** Deletes an item and returns what [undoDelete] needs, or null when it changed after the user saw it. */
+    suspend fun deleteItem(item: NotificationItem): DeletedItems? = db.withTransaction {
+        val record = notificationDao.getByKey(item.notificationKey)
+            ?.takeIf { it.lastEventSequence == item.lastEventSequence } ?: return@withTransaction null
+        // Once the last message in a group is gone, its "3 new messages" summary means nothing.
+        val group = record.groupKey?.takeIf { it.isNotBlank() && !record.isGroupSummary }
+            ?.let { notificationDao.getGroup(record.packageName, it) }.orEmpty()
+            .filter { it.notificationKey != record.notificationKey }
+        val summaries = if (group.all { it.isGroupSummary }) group else emptyList()
+        val removed = listOf(record) + summaries
+        removed.forEach {
+            if (it.isActiveInShade) {
+                deletedAlertDao.upsert(
+                    DeletedAlertEntity(it.notificationKey, it.contentHash, it.conversationKey, it.lastUpdatedAtMs, true)
+                )
+            }
+            notificationDao.deleteByKey(it.notificationKey)
+        }
+        DeletedItems(removed)
+    }
+
+    suspend fun undoDelete(deleted: DeletedItems) {
+        db.withTransaction {
+            for (record in deleted.records) {
+                val stillInShade = deletedAlertDao.get(record.notificationKey)?.isActiveInShade == true
+                deletedAlertDao.delete(record.notificationKey)
+                val replaced = notificationDao.getByKey(record.notificationKey) != null ||
+                    (!record.isGroupSummary &&
+                        notificationDao.getLatestByConversationKey(record.conversationKey) != null)
+                if (!replaced) notificationDao.upsert(record.copy(isActiveInShade = stillInShade))
+            }
+        }
     }
 
     suspend fun setAppCategoryOverride(packageName: String, category: CategoryId) {
@@ -381,6 +472,7 @@ class NotificationRepository(
 
     suspend fun clearAllHistory() {
         db.withTransaction {
+            deletedAlertDao.rememberAllActive()
             notificationDao.deleteAll()
             ackStateDao.deleteAll()
         }

@@ -97,6 +97,19 @@ class NotificationSummaryFormatterTest {
         assertEquals("Josh · Hey are we still meeting at", NotificationSummaryFormatter.summarizeItem(longMsg))
     }
 
+    @Test
+    fun summariesNeverReverseTheMeaning() {
+        fun sum(category: CategoryId, text: String) =
+            NotificationSummaryFormatter.summarizeItem(item(category, "App", "Title", text))
+        assertEquals("App · Your order will be delivered tomorrow", sum(CategoryId.DELIVERIES, "Your order will be delivered tomorrow"))
+        assertEquals("App · Your parcel could not be delivered", sum(CategoryId.DELIVERIES, "Your parcel could not be delivered"))
+        assertEquals("App · Delivered", sum(CategoryId.DELIVERIES, "Your parcel has been delivered"))
+        assertEquals("App · +₱500", sum(CategoryId.MONEY, "Josh sent you ₱500"))
+        assertEquals("App · -₱500", sum(CategoryId.MONEY, "You sent ₱500 to Josh"))
+        assertEquals("App · Transfer of ₱500 failed", sum(CategoryId.MONEY, "Transfer of ₱500 failed"))
+        assertEquals("App · ₱500", sum(CategoryId.MONEY, "Your payment of ₱500 was received"))
+    }
+
     private fun item(
         category: CategoryId,
         appLabel: String,

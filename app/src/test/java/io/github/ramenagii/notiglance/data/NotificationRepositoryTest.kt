@@ -99,6 +99,7 @@ class NotificationRepositoryTest {
             appLabel = "Chat",
             postTimeMs = fakeNowMs,
             title = "Same conversation",
+            androidCategory = "msg",
             text = "First message"
         )
         val first = repository.ingest(original) as IngestOutcome.Stored
@@ -172,5 +173,142 @@ class NotificationRepositoryTest {
         repository.setAppHidden(input.packageName, true)
         assertEquals(IngestOutcome.IgnoredHiddenApp, repository.ingest(input))
         assertTrue(repository.searchItems("").first().isEmpty())
+    }
+
+    private fun chat(key: String, text: String, at: Long, group: String? = null) = RawNotificationInput(
+        key, "com.whatsapp", "WhatsApp", at, androidCategory = "msg", title = "Ana", senderName = "Ana",
+        text = text, groupKey = group
+    )
+
+    private suspend fun recent() = repository.searchItems("").first()
+    private suspend fun total() = repository.buildWidgetSnapshot(WidgetSizeClass.STANDARD).totalCount
+
+    @Test fun archivingHidesAnItemUntilUndoOrANewMessage() = runBlocking {
+        repository.ingest(chat("a", "Hi", fakeNowMs))
+        repository.togglePin("a", true)
+        val item = recent().single()
+        assertTrue(repository.archiveItem(item))
+        assertEquals(0, total())
+        assertTrue(recent().isEmpty() && repository.observeCategoryItems(CategoryId.PEOPLE).first().isEmpty())
+        assertTrue(repository.observePinnedItems().first().isEmpty())
+        assertEquals("a", repository.observeArchivedItems().first().single().notificationKey)
+        assertEquals("a", repository.searchItems("Hi").first().single().notificationKey)
+
+        // The listener reconnecting must not bring it back
+        repository.ingest(chat("a", "Hi", fakeNowMs))
+        assertEquals(0, total())
+
+        assertTrue(repository.unarchiveItem("a", pinned = true))
+        assertTrue(recent().single().isPinned)
+
+        repository.archiveItem(recent().single())
+        repository.ingest(chat("a", "Are you there?", fakeNowMs + 1))
+        assertEquals("Are you there?", recent().single().textPreview)
+    }
+
+    @Test fun aMessageArrivingMidSwipeIsNeitherArchivedNorDeleted() = runBlocking {
+        repository.ingest(chat("a", "Hi", fakeNowMs))
+        val seen = recent().single()
+        repository.ingest(chat("a", "Urgent", fakeNowMs + 1))
+        assertEquals(false, repository.archiveItem(seen))
+        assertEquals(null, repository.deleteItem(seen))
+        assertEquals("Urgent", recent().single().textPreview)
+    }
+
+    @Test fun deletedAlertsStayDeletedWhileStillInTheShadeAndCanBeRestored() = runBlocking {
+        val old = chat("a", "Hi", fakeNowMs)
+        val latest = chat("b", "Hello?", fakeNowMs + 1)
+        repository.ingestBatch(listOf(old, latest))
+        val deleted = checkNotNull(repository.deleteItem(recent().single()))
+        // Reconnecting replays both alerts. The older one then outlives the one that was deleted.
+        assertEquals(listOf(IngestOutcome.IgnoredDeleted, IngestOutcome.IgnoredDeleted), repository.ingestBatch(listOf(old, latest)))
+        repository.onNotificationRemovedFromShade("b")
+        repeat(2) {
+            assertEquals(IngestOutcome.IgnoredDeleted, repository.ingest(old))
+            repository.reconcileActiveShadeKeys(setOf("a"))
+        }
+        assertEquals(0, total())
+        repository.undoDelete(deleted)
+        assertEquals("Hello?", recent().single().textPreview)
+        assertEquals(false, recent().single().isActiveInShade)
+        repository.deleteItem(recent().single())
+        assertTrue(repository.ingest(chat("c", "New", fakeNowMs + 2)) is IngestOutcome.Stored)
+    }
+
+    @Test fun clearedHistoryDoesNotReturnFromTheShade() = runBlocking {
+        val alerts = SyntheticNotificationGenerator.mediumVolumeScenario(fakeNowMs)
+        repository.ingestBatch(alerts)
+        repository.clearAllHistory()
+        assertTrue(repository.ingestBatch(alerts).all { it == IngestOutcome.IgnoredDeleted })
+        assertEquals(0, total())
+    }
+
+    @Test fun groupSummaryDoesNotReplaceArchivedOrDeletedMessages() = runBlocking {
+        repository.ingestBatch(SyntheticNotificationGenerator.groupSummaryAndChildrenScenario(fakeNowMs))
+        val item = recent().single()
+        repository.archiveItem(item)
+        assertTrue(recent().isEmpty())
+        assertEquals(0, total())
+        repository.unarchiveItem(item.notificationKey)
+        val deleted = checkNotNull(repository.deleteItem(recent().single()))
+        assertEquals(0, db.notificationDao().countAll())
+        repository.undoDelete(deleted)
+        assertEquals(1, recent().size)
+        assertEquals(2, db.notificationDao().countAll())
+    }
+
+    @Test fun reconnectingKeepsTheNewestMessageAndAcknowledgment() = runBlocking {
+        val old = chat("a", "First", fakeNowMs)
+        val latest = chat("b", "Second", fakeNowMs + 1)
+        repository.ingestBatch(listOf(old, latest))
+        repository.acknowledgeAll()
+        repository.ingestBatch(listOf(old, latest))
+        assertEquals("Second", recent().single().textPreview)
+        assertEquals(0, repository.buildWidgetSnapshot(WidgetSizeClass.STANDARD).totalNewCount)
+    }
+
+    @Test fun separatePaymentsWithTheSameTitleAreBothKept() = runBlocking {
+        listOf("₱100 from Ana", "₱900 from Ben").forEachIndexed { i, text ->
+            repository.ingest(RawNotificationInput("pay$i", "com.globe.gcash.android", "GCash", fakeNowMs + i,
+                title = "Money Received", text = text))
+        }
+        assertEquals(2, total())
+    }
+
+    @Test fun pruningKeepsAlertsThatAreStillInTheShade() = runBlocking {
+        repository.ingest(chat("a", "Hi", fakeNowMs))
+        fakeNowMs += 60L * 24 * 60 * 60 * 1000
+        assertEquals(0, repository.pruneExpired())
+        repository.onNotificationRemovedFromShade("a")
+        assertEquals(1, repository.pruneExpired())
+    }
+
+    @Test fun upgradingKeepsSavedNotifications() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "migration.db"
+        context.deleteDatabase(name)
+        val schema = org.json.JSONObject(java.io.File(
+            "schemas/io.github.ramenagii.notiglance.data.db.NotiGlanceDatabase/1.json").readText()).getJSONObject("database")
+        android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(context.getDatabasePath(name).apply { parentFile?.mkdirs() }, null).use { old ->
+            val tables = schema.getJSONArray("entities")
+            for (i in 0 until tables.length()) {
+                val table = tables.getJSONObject(i)
+                fun create(sql: String) = old.execSQL(sql.replace("\${TABLE_NAME}", table.getString("tableName")))
+                create(table.getString("createSql"))
+                table.optJSONArray("indices")?.let { for (n in 0 until it.length()) create(it.getJSONObject(n).getString("createSql")) }
+            }
+            val setup = schema.getJSONArray("setupQueries")
+            for (i in 0 until setup.length()) old.execSQL(setup.getString(i))
+            old.execSQL("INSERT INTO notification_records VALUES ('k','p','App','c',NULL,'PEOPLE','Ana','Kept',NULL,'h',1,1,1,0,0,0,0,1,1)")
+            old.version = 1
+        }
+        val upgraded = Room.databaseBuilder(context, NotiGlanceDatabase::class.java, name)
+            .addMigrations(NotiGlanceDatabase.MIGRATION_1_2).build()
+        try {
+            assertEquals("Kept", upgraded.notificationDao().getByKey("k")?.textPreview)
+            assertEquals(null, upgraded.deletedAlertDao().get("k"))
+        } finally {
+            upgraded.close()
+        }
     }
 }

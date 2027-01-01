@@ -49,9 +49,8 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.ui.res.vectorResource
+import io.github.ramenagii.notiglance.R
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -89,11 +88,31 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import io.github.ramenagii.notiglance.ui.theme.Apple
 import io.github.ramenagii.notiglance.ui.theme.AppleType
 
-private val GroupRadius = 22.dp
+/** Cards float with a soft blue glow, as on the asset sheet. No hard edges or outlines. */
+val CardShape = RoundedCornerShape(28.dp)
+
+/** The rounded tile behind icons. */
+val TileShape = RoundedCornerShape(40)
+
+@Composable
+fun Modifier.card(): Modifier {
+    val c = Apple.colors
+    return shadow(if (c.isDark) 0.dp else 10.dp, CardShape, clip = false, ambientColor = c.cardShadow, spotColor = c.cardShadow)
+        .clip(CardShape)
+        .background(c.cell)
+}
+
+@Composable
+fun IconTile(icon: ImageVector, modifier: Modifier = Modifier) {
+    Box(modifier.size(44.dp).background(Apple.colors.tile, TileShape), contentAlignment = Alignment.Center) {
+        Icon(icon, null, Modifier.size(24.dp), tint = Apple.colors.tint)
+    }
+}
 
 /** Critically damped spring, about 0.35s response: settles without overshoot and can be interrupted. */
 fun <T> appleSpring() = spring<T>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 320f)
@@ -148,17 +167,16 @@ fun Modifier.glass(backdrop: GlassBackdrop, shape: Shape): Modifier {
 }
 
 @Composable
-fun GlassIconButton(
-    backdrop: GlassBackdrop,
+fun TileIconButton(
     icon: ImageVector,
     contentDescription: String,
     onClick: () -> Unit
 ) {
     PressableBox(
         onClick = onClick,
-        modifier = Modifier.size(48.dp).glass(backdrop, CircleShape)
+        modifier = Modifier.size(48.dp).clip(TileShape).background(Apple.colors.tile)
     ) {
-        Icon(icon, contentDescription, tint = Apple.colors.label, modifier = Modifier.size(22.dp))
+        Icon(icon, contentDescription, tint = Apple.colors.tint, modifier = Modifier.size(24.dp))
     }
 }
 
@@ -184,22 +202,24 @@ fun PressableBox(
 
 @Composable
 fun PrimaryButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val c = Apple.colors
     PressableBox(
         onClick = onClick,
         modifier = modifier
-            .heightIn(min = 50.dp)
+            .heightIn(min = 54.dp)
+            .shadow(if (c.isDark) 0.dp else 8.dp, CircleShape, clip = false, ambientColor = c.cardShadow, spotColor = c.cardShadow)
             .clip(CircleShape)
-            .background(Apple.colors.tint)
+            .background(Brush.verticalGradient(listOf(c.buttonTop, c.buttonBottom)))
             .padding(horizontal = 20.dp, vertical = 12.dp)
     ) {
-        Text(label, style = AppleType.headline, color = Apple.colors.onTint, textAlign = TextAlign.Center)
+        Text(label, style = AppleType.headline.copy(fontSize = 18.sp), color = c.onTint, textAlign = TextAlign.Center)
     }
 }
 
 @Composable
 fun PlainButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     PressableBox(onClick = onClick, modifier = modifier.heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 12.dp)) {
-        Text(label, style = AppleType.body, color = Apple.colors.tint, textAlign = TextAlign.Center)
+        Text(label, style = AppleType.headline, color = Apple.colors.tint, textAlign = TextAlign.Center)
     }
 }
 
@@ -214,6 +234,7 @@ fun AppleScreen(
     actions: @Composable RowScope.(GlassBackdrop) -> Unit = {},
     bottomBar: (@Composable (GlassBackdrop) -> Unit)? = null,
     listState: LazyListState = rememberLazyListState(),
+    leading: (@Composable () -> Unit)? = null,
     content: LazyListScope.() -> Unit
 ) {
     val c = Apple.colors
@@ -237,9 +258,16 @@ fun AppleScreen(
             )
         ) {
             item(key = "largeTitle") {
-                Column(Modifier.padding(start = 4.dp, end = 4.dp, bottom = 12.dp)) {
-                    Text(title, style = AppleType.largeTitle, color = c.label, modifier = Modifier.semantics { heading() })
-                    if (subtitle != null) Text(subtitle, style = AppleType.subhead, color = c.secondaryLabel)
+                Row(
+                    Modifier.padding(start = 4.dp, end = 4.dp, bottom = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    leading?.invoke()
+                    Column {
+                        Text(title, style = AppleType.largeTitle, color = c.label, modifier = Modifier.semantics { heading() })
+                        if (subtitle != null) Text(subtitle, style = AppleType.subhead, color = c.secondaryLabel)
+                    }
                 }
             }
             content()
@@ -261,7 +289,7 @@ fun AppleScreen(
         Box(Modifier.fillMaxWidth().padding(top = top + 4.dp, start = 16.dp, end = 16.dp).height(48.dp)) {
             if (onBack != null) {
                 Box(Modifier.align(Alignment.CenterStart)) {
-                    GlassIconButton(backdrop, Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack)
+                    TileIconButton(ImageVector.vectorResource(R.drawable.ic_back), "Back", onBack)
                 }
             }
             if (barTitleAlpha > 0.01f) {
@@ -300,12 +328,6 @@ fun AppleScreen(
 
 // ---- Grouped lists --------------------------------------------------------------------------
 
-fun groupShape(index: Int, count: Int): Shape {
-    val top = if (index == 0) GroupRadius else 0.dp
-    val bottom = if (index == count - 1) GroupRadius else 0.dp
-    return RoundedCornerShape(top, top, bottom, bottom)
-}
-
 @Composable
 fun SectionHeader(text: String) {
     Text(
@@ -328,34 +350,12 @@ fun SectionFooter(text: String) {
 
 @Composable
 fun InsetGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    val c = Apple.colors
-    val shape = RoundedCornerShape(GroupRadius)
-    val rim = Brush.verticalGradient(
-        listOf(
-            if (c.isDark) Color(0x26FFFFFF) else Color(0x14000000),
-            if (c.isDark) Color(0x0AFFFFFF) else Color(0x0A000000)
-        )
-    )
-    Column(
-        modifier
-            .fillMaxWidth()
-            .shadow(
-                elevation = if (c.isDark) 0.dp else 4.dp,
-                shape = shape,
-                clip = false,
-                ambientColor = Color(0x1A000000),
-                spotColor = Color(0x1A000000)
-            )
-            .clip(shape)
-            .background(c.cell)
-            .border(1.dp, rim, shape),
-        content = content
-    )
+    Column(modifier.fillMaxWidth().card(), content = content)
 }
 
 @Composable
 fun Separator(inset: Dp = 16.dp) {
-    Box(Modifier.fillMaxWidth().padding(start = inset).height(0.5.dp).background(Apple.colors.separator))
+    Box(Modifier.fillMaxWidth().padding(horizontal = inset).height(1.dp).background(Apple.colors.separator))
 }
 
 /** Highlights on touch-down like a UIKit table cell. */
@@ -385,7 +385,7 @@ fun Cell(
 @Composable
 fun Chevron() {
     Icon(
-        Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+        ImageVector.vectorResource(R.drawable.ic_chevron_right),
         contentDescription = null,
         tint = Apple.colors.secondaryLabel.copy(alpha = 0.6f),
         modifier = Modifier.size(20.dp)
@@ -410,7 +410,7 @@ fun SettingRow(
 @Composable
 fun ToggleRow(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     val c = Apple.colors
-    val track by animateColorAsState(if (checked) c.green else c.fill, appleSpring(), label = "track")
+    val track by animateColorAsState(if (checked) c.tint else c.fill, appleSpring(), label = "track")
     val x by animateDpAsState(if (checked) 22.dp else 2.dp, appleSpring(), label = "thumb")
     Row(
         modifier = Modifier
@@ -509,8 +509,8 @@ fun AppleAlert(title: String, message: String?, actions: List<AlertAction>, onDi
         Column(
             Modifier
                 .width(300.dp)
-                .clip(RoundedCornerShape(28.dp))
-                .background(if (c.isDark) Color(0xFF2C2C2E) else c.cell)
+                .clip(RoundedCornerShape(32.dp))
+                .background(c.cell)
                 .verticalScroll(rememberScrollState())
         ) {
             Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -520,16 +520,26 @@ fun AppleAlert(title: String, message: String?, actions: List<AlertAction>, onDi
                     Text(message, style = AppleType.footnote, color = c.secondaryLabel, textAlign = TextAlign.Center)
                 }
             }
-            actions.forEach { action ->
-                Separator(inset = 0.dp)
-                Cell(onClick = action.onClick) {
-                    Text(
-                        action.label,
-                        style = if (action.bold) AppleType.headline else AppleType.body,
-                        color = if (action.destructive) c.red else c.tint,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+            Column(
+                Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                actions.forEach { action ->
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(CircleShape)
+                            .background(if (action.bold) Color.Transparent else c.tile)
+                            .clickable(role = Role.Button, onClick = action.onClick)
+                            .heightIn(min = 48.dp)
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            action.label, style = AppleType.headline, textAlign = TextAlign.Center,
+                            color = if (action.destructive) c.red else c.tint
+                        )
+                    }
                 }
             }
         }

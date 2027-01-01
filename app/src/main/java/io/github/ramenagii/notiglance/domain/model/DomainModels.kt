@@ -100,6 +100,15 @@ data class CategoryRowModel(
     val hasNew: Boolean get() = newCount > 0
 }
 
+data class AppRowModel(
+    val packageName: String,
+    val appLabel: String,
+    val totalCount: Int,
+    val newCount: Int,
+    val previewLines: List<String>,
+    val latestTimestampMs: Long
+)
+
 data class WidgetOverviewSnapshot(
     val totalCount: Int,
     val totalNewCount: Int,
@@ -139,7 +148,11 @@ data class UserSettings(
     val filterOngoingNoise: Boolean = true,
     val widgetThemeMode: WidgetThemeMode = WidgetThemeMode.SYSTEM,
     val dismissAfterSavingSinceMs: Long? = null,
-    val hideWidgetPreviews: Boolean = false
+    val hideWidgetPreviews: Boolean = false,
+    val swapSwipes: Boolean = false,
+    val swipeHintSeen: Boolean = false,
+    val groupByApp: Boolean = false,
+    val monochrome: Boolean = false
 )
 
 data class ClassificationResult(
@@ -153,6 +166,7 @@ sealed interface IngestOutcome {
     data object IgnoredHiddenApp : IngestOutcome
     data object IgnoredSensitiveOtp : IngestOutcome
     data object IgnoredEmpty : IngestOutcome
+    data object IgnoredDeleted : IngestOutcome
     data class DeduplicatedNoChange(val notificationKey: String) : IngestOutcome
     data class Stored(val notificationKey: String, val sequence: Long, val isUpdate: Boolean) : IngestOutcome
 }

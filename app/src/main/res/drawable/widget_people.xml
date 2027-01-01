@@ -1,16 +1,12 @@
-<?xml version="1.0" encoding="utf-8"?>
+<!-- Traced from the NotiGlance asset sheet -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="30dp"
-    android:height="30dp"
-    android:viewportWidth="44"
-    android:viewportHeight="44">
-    <path
-        android:fillColor="#0069D9"
-        android:pathData="M22,0 A22,22 0,1 1,22,44 A22,22 0,1 1,22,0" />
-    <path
-        android:pathData="M19,12 A4,4 0,1 1,19,20 A4,4 0,1 1,19,12 M11,30 L11,28 C11,21 27,21 27,28 L27,30 M27,13 C32,13 32,20 27,20 M30,24 Q34,25 34,29"
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="2.6"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="30dp" android:height="30dp"
+    android:viewportWidth="44" android:viewportHeight="44">
+    <path android:pathData="M18,0H26C38.5,0 44,5.5 44,18V26C44,38.5 38.5,44 26,44H18C5.5,44 0,38.5 0,26V18C0,5.5 5.5,0 18,0Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="0" android:startY="0" android:endX="0" android:endY="44" android:startColor="#729AFB" android:endColor="#557FF5" />
+        </aapt:attr>
+    </path>
+    <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="M21.13,10.75L20.66,10.80L20.00,10.97L19.01,11.39L18.60,11.63L17.72,12.31L17.00,13.14L16.60,13.80L16.34,14.54L16.19,15.20L16.11,16.19L16.18,17.26L16.34,18.01L16.67,18.83L17.31,19.74L18.10,20.49L19.01,21.08L19.92,21.49L21.15,21.74L21.81,21.77L22.47,21.73L23.79,21.48L24.54,21.17L25.28,20.76L25.67,20.48L26.48,19.74L27.04,19.00L27.45,18.17L27.72,17.02L27.72,15.61L27.43,14.46L27.12,13.72L26.44,12.73L26.10,12.37L25.61,11.97L24.70,11.38L24.37,11.26L23.79,10.97L23.05,10.85L22.56,10.72L22.14,10.68ZM19.26,22.71L17.94,22.92L17.19,23.18L16.45,23.50L15.87,23.85L15.30,24.27L14.63,24.85L13.98,25.54L13.29,26.50L12.96,27.16L12.63,28.07L12.29,29.39L12.21,30.05L12.22,30.71L12.30,31.37L12.62,32.03L13.23,32.72L13.73,33.03L14.55,33.30L14.80,33.32L29.32,33.32L29.65,33.29L30.23,33.05L30.72,32.72L31.09,32.36L31.33,32.03L31.63,31.45L31.74,31.04L31.79,29.80L31.75,29.47L31.42,28.15L31.01,27.16L30.40,26.17L29.44,24.94L28.99,24.50L28.08,23.84L27.51,23.52L26.68,23.18L25.53,22.85L24.54,22.74L23.55,22.83L21.98,22.82L20.99,22.81L19.59,22.70Z" />
 </vector>

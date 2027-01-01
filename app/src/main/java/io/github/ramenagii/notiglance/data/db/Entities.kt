@@ -81,6 +81,26 @@ data class NotificationRecordEntity(
     )
 }
 
+/**
+ * Remembers an alert the user deleted while Android still shows it, so reconnecting the
+ * listener does not save it again. Never holds the message itself. Rows for alerts that have
+ * left the shade are removed the next time the listener connects.
+ */
+@Entity(tableName = "deleted_alerts")
+data class DeletedAlertEntity(
+    @PrimaryKey
+    @ColumnInfo(name = "notification_key")
+    val notificationKey: String,
+    @ColumnInfo(name = "content_hash")
+    val contentHash: String,
+    @ColumnInfo(name = "conversation_key")
+    val conversationKey: String,
+    @ColumnInfo(name = "last_updated_at_ms")
+    val lastUpdatedAtMs: Long,
+    @ColumnInfo(name = "is_active_in_shade")
+    val isActiveInShade: Boolean
+)
+
 @Entity(tableName = "ack_state")
 data class AckStateEntity(
     @PrimaryKey

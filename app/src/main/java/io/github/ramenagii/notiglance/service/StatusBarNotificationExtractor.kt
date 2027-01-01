@@ -60,7 +60,12 @@ object StatusBarNotificationExtractor {
             null
         }
 
-        val latestMsg = messagingStyle?.messages?.lastOrNull()
+        // Replying from the shade reposts the chat with your own message last. That is not news.
+        val me = messagingStyle?.user
+        val latestMsg = messagingStyle?.messages?.lastOrNull { message ->
+            val person = message.person
+            person != null && if (person.key != null && me?.key != null) person.key != me.key else person.name != me?.name
+        } ?: messagingStyle?.messages?.lastOrNull()
         val senderName = latestMsg?.person?.name?.toString()?.takeIf { it.isNotBlank() }
         val conversationTitle = messagingStyle?.conversationTitle?.toString()?.takeIf { it.isNotBlank() }
             ?: extras?.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()?.takeIf { it.isNotBlank() }
