@@ -1,8 +1,11 @@
 package io.github.ramenagii.notiglance.service
 
+import android.app.ActivityOptions
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import android.os.Bundle
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -28,11 +31,23 @@ class PendingIntentCache {
         intents.clear()
     }
 
+    // Android 14+ silently drops the launch unless the sender, which is on screen, lends its permission.
+    private fun launchOptions(): Bundle? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return null
+        val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_IF_VISIBLE
+        } else {
+            @Suppress("DEPRECATION")
+            ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+        }
+        return ActivityOptions.makeBasic().setPendingIntentBackgroundActivityStartMode(mode).toBundle()
+    }
+
     fun openNotificationOrApp(context: Context, notificationKey: String, packageName: String): Boolean {
         val cached = intents[notificationKey]
         if (cached != null) {
             try {
-                cached.send()
+                cached.send(context, 0, null, null, null, null, launchOptions())
                 return true
             } catch (_: PendingIntent.CanceledException) {
                 intents.remove(notificationKey)

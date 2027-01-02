@@ -94,7 +94,7 @@ object NotificationClassifier {
     )
 
     private val promoKeywords = listOf(
-        "promo", "voucher", "cashback", "discount", "sale", "win ", "raffle",
+        "promo", "voucher", "cashback", "discount", "sale", "win", "raffle",
         "flash deal", "free shipping", "claim now", "limited offer", "off today",
         "exclusive deal", "subscribe", "recommended for you"
     )
@@ -113,9 +113,30 @@ object NotificationClassifier {
 
     private val workKeywords = listOf(
         "meeting", "calendar", "standup", "pull request", "pr #", "issue #",
-        "mentioned you in", "invitation:", "sprint", "deploy", "review requested",
+        "mentioned you in", "invitation", "sprint", "deploy", "review requested",
         "calendar reminder"
     )
+
+    // Too common in ordinary email to decide the category by themselves ("npm package", "sent from my phone").
+    private val emailDeliveryKeywords =
+        deliveryKeywords - setOf("package", "rider", "driver", "nearby") + "your package"
+    private val emailMoneyKeywords = moneyKeywords - setOf("received", "sent")
+
+    private val camelCase = Regex("(?<=[a-z])(?=[A-Z])")
+    private val nonWord = Regex("[^\\p{L}\\p{N}]+")
+
+    /** Matches whole words and simple plurals, so "recorder" is not an order and "admin" is not a DM. */
+    private class Words(source: String) {
+        private val raw = source.lowercase()
+        private val spaced = " ${source.replace(camelCase, " ").lowercase().replace(nonWord, " ").trim()} "
+
+        fun has(keyword: String): Boolean {
+            if (!keyword.last().isLetterOrDigit()) return raw.contains(keyword) // ₱, $, "pr #"
+            return spaced.contains(" $keyword ") || spaced.contains(" ${keyword}s ")
+        }
+
+        fun hasAny(keywords: List<String>) = keywords.any(::has)
+    }
 
     fun classify(input: RawNotificationInput, userRule: AppRule? = null): ClassificationResult {
         // 1. User override always wins
@@ -128,22 +149,18 @@ object NotificationClassifier {
         }
 
         val pkg = input.packageName
-        val combinedText = listOfNotNull(input.title, input.text, input.subText)
-            .joinToString(" ")
-            .lowercase()
-        val channelMeta = listOfNotNull(input.channelId, input.channelName)
-            .joinToString(" ")
-            .lowercase()
+        val combinedText = Words(listOfNotNull(input.title, input.text, input.subText).joinToString(" "))
+        val channelMeta = Words(listOfNotNull(input.channelId, input.channelName).joinToString(" "))
 
-        val isPromoSignal = channelMeta.contains("promo") ||
-            channelMeta.contains("marketing") ||
-            channelMeta.contains("campaign") ||
+        val isPromoSignal = channelMeta.has("promo") ||
+            channelMeta.has("marketing") ||
+            channelMeta.has("campaign") ||
             input.androidCategory == "promo" ||
-            promoKeywords.any { combinedText.contains(it) }
+            combinedText.hasAny(promoKeywords)
 
         // 2. Multi-purpose app refinements (avoid promos polluting Money/Deliveries)
         if (pkg in moneyPackages) {
-            return if (isPromoSignal && moneyKeywords.none { combinedText.contains(it) }) {
+            return if (isPromoSignal && !combinedText.hasAny(moneyKeywords)) {
                 ClassificationResult(CategoryId.UPDATES, 0.80, "money_app_promo")
             } else {
                 ClassificationResult(CategoryId.MONEY, 0.90, "curated_money_app")
@@ -151,7 +168,7 @@ object NotificationClassifier {
         }
 
         if (pkg in deliveryPackages) {
-            return if (isPromoSignal && deliveryKeywords.none { combinedText.contains(it) }) {
+            return if (isPromoSignal && !combinedText.hasAny(deliveryKeywords)) {
                 ClassificationResult(CategoryId.UPDATES, 0.80, "delivery_app_promo")
             } else {
                 ClassificationResult(CategoryId.DELIVERIES, 0.90, "curated_delivery_app")
@@ -165,8 +182,8 @@ object NotificationClassifier {
         // Instagram: direct messages -> PEOPLE, feed/likes -> UPDATES
         if (pkg == "com.instagram.android") {
             val isDm = input.androidCategory == "msg" ||
-                channelMeta.contains("direct") ||
-                channelMeta.contains("message") ||
+                channelMeta.has("direct") ||
+                channelMeta.has("message") ||
                 !input.senderName.isNullOrBlank()
             return if (isDm) {
                 ClassificationResult(CategoryId.PEOPLE, 0.85, "instagram_dm")
@@ -177,13 +194,13 @@ object NotificationClassifier {
 
         // Gmail / email multi-purpose refinement
         if (pkg == "com.google.android.gm" || input.androidCategory == "email") {
-            if (deliveryKeywords.any { combinedText.contains(it) }) {
+            if (combinedText.hasAny(emailDeliveryKeywords)) {
                 return ClassificationResult(CategoryId.DELIVERIES, 0.78, "email_delivery_keyword")
             }
-            if (moneyKeywords.any { combinedText.contains(it) } && !isPromoSignal) {
+            if (combinedText.hasAny(emailMoneyKeywords) && !isPromoSignal) {
                 return ClassificationResult(CategoryId.MONEY, 0.78, "email_money_keyword")
             }
-            if (workKeywords.any { combinedText.contains(it) }) {
+            if (combinedText.hasAny(workKeywords)) {
                 return ClassificationResult(CategoryId.WORK, 0.75, "email_work_keyword")
             }
             return ClassificationResult(CategoryId.UPDATES, 0.75, "email_default")
@@ -206,13 +223,13 @@ object NotificationClassifier {
             }
         }
 
-        if (channelMeta.contains("message") || channelMeta.contains("chat") || channelMeta.contains("dm")) {
+        if (channelMeta.has("message") || channelMeta.has("chat") || channelMeta.has("dm")) {
             return ClassificationResult(CategoryId.PEOPLE, 0.80, "channel_message")
         }
-        if (channelMeta.contains("order") || channelMeta.contains("delivery") || channelMeta.contains("ride")) {
+        if (channelMeta.has("order") || channelMeta.has("delivery") || channelMeta.has("ride")) {
             return ClassificationResult(CategoryId.DELIVERIES, 0.80, "channel_delivery")
         }
-        if (channelMeta.contains("transaction") || channelMeta.contains("payment") || channelMeta.contains("bank")) {
+        if (channelMeta.has("transaction") || channelMeta.has("payment") || channelMeta.has("bank")) {
             return ClassificationResult(CategoryId.MONEY, 0.80, "channel_money")
         }
 

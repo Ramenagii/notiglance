@@ -89,4 +89,20 @@ class NotificationClassifierTest {
         )
         assertEquals(CategoryId.OTHERS, NotificationClassifier.classify(unknown).category)
     }
+
+    @Test
+    fun keywordsOnlyMatchWholeWords() {
+        fun email(text: String) = NotificationClassifier.classify(RawNotificationInput(
+            "e", "com.google.android.gm", "Gmail", 1L, androidCategory = "email", title = "Ana", text = text)).category
+        assertEquals(CategoryId.WORK, email("Slides for the presentation at our meeting"))
+        assertEquals(CategoryId.UPDATES, email("A new npm package was published"))
+        assertEquals(CategoryId.DELIVERIES, email("Your package has shipped"))
+        assertEquals(CategoryId.MONEY, email("You were charged ₱250"))
+        fun channel(id: String) = NotificationClassifier.classify(RawNotificationInput(
+            "c", "com.example", "App", 1L, channelId = id, title = "T", text = "x")).category
+        assertEquals(CategoryId.OTHERS, channel("screen_recorder"))
+        assertEquals(CategoryId.OTHERS, channel("admin"))
+        assertEquals(CategoryId.DELIVERIES, channel("OrderUpdates"))
+        assertEquals(CategoryId.PEOPLE, channel("direct_messages"))
+    }
 }

@@ -14,6 +14,11 @@ object NotificationSummaryFormatter {
     private val fromPersonRegex = Regex("\\bfrom\\s+([A-Z][a-zA-Z]+)")
     private val atMerchantRegex = Regex("\\bat\\s+([A-Z][a-zA-Z0-9\\s]{2,18}?)(?:[.,!]|$)")
 
+    private val sentToYouRegex = Regex("\\bsent you\\b")
+    private val futureRegex = Regex("\\b(will be|to be|expected)\\b")
+    private val failedRegex =
+        Regex("\\b(not|unable|fail(ed|s|ure)?|unsuccessful|declined|reversed|undelivered|attempt(ed)?|couldn['’]?t|cannot|can['’]?t)\\b")
+
     private val boilerplatePrefixes = listOf(
         Regex("^you have received\\s+", RegexOption.IGNORE_CASE),
         Regex("^you received\\s+", RegexOption.IGNORE_CASE),
@@ -65,8 +70,14 @@ object NotificationSummaryFormatter {
             "$symbol$num"
         }
 
+        // A bare amount would hide that the payment did not go through.
+        if (failedRegex.containsMatchIn(lower)) {
+            return "${item.appLabel} · ${shortenCleanly(stripBoilerplate(raw), maxChars = 42)}"
+        }
         if (formattedAmount != null) {
             val action = when {
+                sentToYouRegex.containsMatchIn(lower) -> "+$formattedAmount"
+                lower.contains("your payment") -> formattedAmount
                 lower.contains("received") || lower.contains("credited") || lower.contains("deposit") -> "+$formattedAmount"
                 lower.contains("paid") || lower.contains("sent") || lower.contains("debited") || lower.contains("transfer") -> "-$formattedAmount"
                 else -> formattedAmount
@@ -92,7 +103,8 @@ object NotificationSummaryFormatter {
     private fun summarizeDelivery(item: NotificationItem, raw: String): String {
         val lower = raw.lowercase()
         val status = when {
-            lower.contains("delivered") -> "Delivered"
+            failedRegex.containsMatchIn(lower) -> shortenCleanly(stripBoilerplate(raw), maxChars = 42)
+            lower.contains("delivered") && !futureRegex.containsMatchIn(lower) -> "Delivered"
             lower.contains("nearby") || lower.contains("arriving") -> "Arriving nearby"
             lower.contains("out for delivery") -> "Out for delivery"
             lower.contains("picked up") || lower.contains("on the way") -> "On the way"

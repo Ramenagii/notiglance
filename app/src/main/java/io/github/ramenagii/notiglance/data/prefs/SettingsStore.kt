@@ -30,6 +30,10 @@ class SettingsStore(private val context: Context) {
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         val HIDE_WIDGET_PREVIEWS = booleanPreferencesKey("hide_widget_previews")
         val DISMISS_SINCE = longPreferencesKey("dismiss_after_saving_since")
+        val SWAP_SWIPES = booleanPreferencesKey("swap_swipes")
+        val SWIPE_HINT_SEEN = booleanPreferencesKey("swipe_hint_seen")
+        val GROUP_BY_APP = booleanPreferencesKey("group_by_app")
+        val MONOCHROME = booleanPreferencesKey("monochrome")
         val RETENTION_DAYS = intPreferencesKey("retention_days")
         val OVERVIEW_HORIZON_HOURS = intPreferencesKey("overview_horizon_hours")
         val HIDE_SENSITIVE_OTP = booleanPreferencesKey("hide_sensitive_otp")
@@ -41,6 +45,10 @@ class SettingsStore(private val context: Context) {
         UserSettings(
             onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
             hideWidgetPreviews = prefs[Keys.HIDE_WIDGET_PREVIEWS] ?: false,
+            swapSwipes = prefs[Keys.SWAP_SWIPES] ?: false,
+            swipeHintSeen = prefs[Keys.SWIPE_HINT_SEEN] ?: false,
+            groupByApp = prefs[Keys.GROUP_BY_APP] ?: false,
+            monochrome = prefs[Keys.MONOCHROME] ?: false,
             dismissAfterSavingSinceMs = prefs[Keys.DISMISS_SINCE],
             retentionDays = prefs[Keys.RETENTION_DAYS] ?: 7,
             overviewHorizonHours = prefs[Keys.OVERVIEW_HORIZON_HOURS] ?: 24,
@@ -58,6 +66,22 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setHideWidgetPreviews(hidden: Boolean) {
         context.notiglanceSettingsDataStore.edit { it[Keys.HIDE_WIDGET_PREVIEWS] = hidden }
+    }
+
+    suspend fun setSwapSwipes(swap: Boolean) {
+        context.notiglanceSettingsDataStore.edit { it[Keys.SWAP_SWIPES] = swap }
+    }
+
+    suspend fun setGroupByApp(byApp: Boolean) {
+        context.notiglanceSettingsDataStore.edit { it[Keys.GROUP_BY_APP] = byApp }
+    }
+
+    suspend fun setMonochrome(monochrome: Boolean) {
+        context.notiglanceSettingsDataStore.edit { it[Keys.MONOCHROME] = monochrome }
+    }
+
+    suspend fun setSwipeHintSeen() {
+        context.notiglanceSettingsDataStore.edit { it[Keys.SWIPE_HINT_SEEN] = true }
     }
 
     suspend fun setDismissAfterSaving(enabled: Boolean) {

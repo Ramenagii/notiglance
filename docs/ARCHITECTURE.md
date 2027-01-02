@@ -34,6 +34,10 @@ Live posts, removals and reconciliation run through a single consumer to preserv
 
 ## Preview privacy
 
+Room version 3 adds `seen_sequence` to each saved notification. Existing records start at zero. Opening a visible preview or successfully dispatching a source launch writes the displayed event sequence only if the key and sequence still match. The latest of this value and the two acknowledgment boundaries determines newness for the inbox, app groups and widget. An identical repost keeps its read state.
+
+Pending delete handles are valid for a single undo. Clear history, hiding an app and a subsequent deletion of the same alert or chat invalidate relevant handles inside Room transactions. Inactive deletion markers expire during retention cleanup. Active markers continue suppressing replay on reconnect.
+
 The inbox eye control applies to the current activity session. In this mode search matches only app labels, so a match cannot reveal hidden message text. The independent widget setting persists in DataStore. The density engine omits preview strings when building private widget snapshots. Hidden-app rules are checked inside the same transaction as ingestion so hiding an app cannot race a later insert from an earlier rules lookup.
 
 ## Startup

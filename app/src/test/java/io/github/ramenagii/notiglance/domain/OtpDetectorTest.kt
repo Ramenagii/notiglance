@@ -27,4 +27,12 @@ class OtpDetectorTest {
         assertFalse(OtpDetector.isSensitiveOtp("Anna", "See you at 1430 today!"))
         assertFalse(OtpDetector.isSensitiveOtp("Slack", "Meeting moved to 3 PM in Room 402"))
     }
+
+    @Test
+    fun detectsCodesNamedAfterTheAppWithoutCatchingOtherCodes() {
+        assertTrue(OtpDetector.isSensitiveOtp("WhatsApp", "Your WhatsApp code: 123-456. Don't share this code"))
+        assertTrue(OtpDetector.isSensitiveOtp("Shop", "Your code is 4821"))
+        assertFalse(OtpDetector.isSensitiveOtp("Shop", "Your discount code 2027 ends soon"))
+        assertFalse(OtpDetector.isSensitiveOtp("Ana", "Don't share this yet, meet at 1430"))
+    }
 }

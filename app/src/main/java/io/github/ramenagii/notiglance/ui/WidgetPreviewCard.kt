@@ -1,6 +1,5 @@
 package io.github.ramenagii.notiglance.ui
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,7 +18,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,9 +31,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.ramenagii.notiglance.domain.model.CategoryId
 import io.github.ramenagii.notiglance.domain.model.WidgetThemeMode
-import io.github.ramenagii.notiglance.widget.widgetIconRes
-import io.github.ramenagii.notiglance.widget.DarkWidgetPalette
-import io.github.ramenagii.notiglance.widget.LightWidgetPalette
+import io.github.ramenagii.notiglance.widget.iconRes
+import io.github.ramenagii.notiglance.widget.widgetAccent
+import io.github.ramenagii.notiglance.widget.widgetOwl
+import io.github.ramenagii.notiglance.widget.widgetPalette
+import io.github.ramenagii.notiglance.ui.theme.Apple
 
 data class WidgetPreviewRow(
     val category: CategoryId,
@@ -71,20 +71,26 @@ fun WidgetPreviewCard(
         WidgetThemeMode.CERAMIC -> false
         WidgetThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
-    val palette = if (dark) DarkWidgetPalette else LightWidgetPalette
-    val surface by animateColorAsState(palette.surface, appleSpring(), label = "surface")
-    val label by animateColorAsState(palette.label, appleSpring(), label = "label")
-    val secondary by animateColorAsState(palette.secondaryLabel, appleSpring(), label = "secondary")
+    val mono = Apple.colors.isMono
+    val palette = widgetPalette(dark, mono)
+    // Switch the surface and all text together. Interpolating both crosses gray-on-gray.
+    val surface = palette.surface
+    val label = palette.label
+    val secondary = palette.secondaryLabel
     val visibleRows = if (compact) rows.take(2) else rows
     val totalNew = if (isCaughtUp) 0 else visibleRows.sumOf { it.newCount }
-    val shape = RoundedCornerShape(24.dp)
+    val shape = RoundedCornerShape(28.dp)
 
     Box(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(32.dp))
+            .clip(RoundedCornerShape(38.dp))
             .background(
-                Brush.linearGradient(listOf(Color(0xFF1F6F8B), Color(0xFF4FA3A5), Color(0xFFE3B587)))
+                Brush.linearGradient(
+                    if (mono) listOf(Color(0xFF8A8A8A), Color(0xFFB4B4B4), Color(0xFFD8D8D8))
+                    else if (dark) listOf(Color(0xFF121831), Color(0xFF4A5B99), Color(0xFF252E54))
+                    else listOf(Color(0xFF7AA2FC), Color(0xFFA9C3FD), Color(0xFFD9E5FD))
+                )
             )
             .padding(16.dp)
     ) {
@@ -94,36 +100,41 @@ fun WidgetPreviewCard(
                 .clip(shape)
                 .background(surface)
                 .border(1.dp, palette.rim, shape)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                Modifier.fillMaxWidth().background(widgetAccent(mono), RoundedCornerShape(22.dp))
+                    .heightIn(min = 48.dp).padding(start = 12.dp, end = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                if (androidx.compose.ui.platform.LocalDensity.current.fontScale <= 1.1f && !compact) {
+                    Image(painterResource(widgetOwl(mono, isCaughtUp)), null, Modifier.size(32.dp))
+                    Spacer(Modifier.width(8.dp))
+                }
                 Column(Modifier.weight(1f)) {
                     Text(
                         if (isCaughtUp) "Caught up" else "$totalNew new",
                         style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold),
-                        color = label
+                        color = Color.White
                     )
                     Text(
                         "${visibleRows.sumOf { it.totalCount }} saved",
                         style = TextStyle(fontSize = 12.sp),
-                        color = secondary
+                        color = Color.White
                     )
                 }
                 Spacer(Modifier.width(8.dp))
                 if (!isCaughtUp) {
                     val pill = Modifier
                         .clip(CircleShape)
-                        .background(palette.tint)
+                        .background(Color.White)
                         .padding(horizontal = 12.dp, vertical = 7.dp)
                     val pillText: @Composable () -> Unit = {
                         Text(
                             "Caught up",
                             style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
-                            color = palette.onTint
+                            color = widgetAccent(mono)
                         )
                     }
                     if (onCaughtUpClick != null) {
@@ -137,9 +148,9 @@ fun WidgetPreviewCard(
             }
             visibleRows.forEach { row ->
                 val hasNew = !isCaughtUp && row.newCount > 0
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp).heightIn(min = 46.dp), verticalAlignment = Alignment.CenterVertically) {
                     Image(
-                        painter = painterResource(row.category.widgetIconRes),
+                        painter = painterResource(row.category.iconRes(mono)),
                         contentDescription = null,
                         modifier = Modifier.size(30.dp)
                     )

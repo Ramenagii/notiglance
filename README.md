@@ -4,9 +4,9 @@
 
 An Android home screen widget that sorts and shortens your notifications. It has no internet permission.
 
-| Widget with previews | Widget with previews hidden |
-|---|---|
-| ![Dark widget with four categories and short previews](docs/media/widget-dark.png) | ![Light widget with category names and counts](docs/media/widget-private.png) |
+| Dark | Private | Black & white |
+|---|---|---|
+| ![Dark widget with four categories and short previews](docs/media/widget-dark.png) | ![Light widget with category names and counts](docs/media/widget-private.png) | ![Monochrome widget at night](docs/media/widget-mono.png) |
 
 > "You have received ₱2,500.00 from Josh Reyes." becomes **GCash · +₱2,500 from Josh**
 
@@ -22,6 +22,12 @@ An Android home screen widget that sorts and shortens your notifications. It has
 On first launch, expand a sample category, tap **Caught up**, then **Replay**. The 12 sample alerts never enter your saved history. Choose **Continue** to review notification access or **Not now** on the access screen to explore widget styles without granting access. Revisit the demo from **Settings → Show introduction**.
 
 Choose **Skip setup** to go straight to the inbox. The app remembers that choice. [View the first screen](docs/media/onboarding.png) · [Watch the demo recorded before the icon update](docs/media/first-run.gif)
+
+## Read one notification
+
+Tap **…** on a notification to preview the saved text and clear its new dot. Opening the source app from a notification also clears that dot. A newer message in the same chat gets a fresh dot. Scrolling past a row or opening its menu with previews hidden leaves it unread. This only changes NotiGlance's local counts.
+
+Choose **By type** or **By app** in Groups. Swipe right to archive or left to delete. You can swap directions in Settings. **Caught up** clears the remaining new markers without emptying the inbox.
 
 ## Use the widget as your inbox
 

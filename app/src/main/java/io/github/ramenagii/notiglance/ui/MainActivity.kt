@@ -8,6 +8,9 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import io.github.ramenagii.notiglance.NotiGlanceApplication
 import io.github.ramenagii.notiglance.domain.model.CategoryId
@@ -39,7 +42,14 @@ class MainActivity : ComponentActivity() {
 
         val container = (application as NotiGlanceApplication).container
         setContent {
-            NotiGlanceTheme {
+            val monochrome by container.monochrome.collectAsState()
+            LaunchedEffect(Unit) { container.loadAppearance() }
+            if (monochrome == null) {
+                // Waiting avoids a flash of the wrong colors.
+                HoldLaunchWindow()
+                return@setContent
+            }
+            NotiGlanceTheme(monochrome = monochrome == true) {
                 NotiGlanceApp(
                     container = container,
                     initialCategory = deepLinkCategory.value,

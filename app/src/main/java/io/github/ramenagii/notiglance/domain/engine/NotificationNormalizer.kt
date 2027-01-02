@@ -1,5 +1,6 @@
 package io.github.ramenagii.notiglance.domain.engine
 
+import io.github.ramenagii.notiglance.domain.model.CategoryId
 import io.github.ramenagii.notiglance.domain.model.NotificationItem
 import io.github.ramenagii.notiglance.domain.model.RawNotificationInput
 import java.security.MessageDigest
@@ -42,12 +43,15 @@ object NotificationNormalizer {
         return cleanWhitespace(raw).take(MAX_PREVIEW_LEN)
     }
 
-    fun computeConversationKey(input: RawNotificationInput): String {
+    /**
+     * Alerts with the same key share one row. A bare title only names a conversation for chats:
+     * two "Money Received" alerts are separate payments and must not overwrite each other.
+     */
+    fun computeConversationKey(input: RawNotificationInput, category: CategoryId): String {
         val anchor = cleanWhitespace(
             input.conversationTitle?.takeIf { it.isNotBlank() }
                 ?: input.senderName?.takeIf { it.isNotBlank() }
-                ?: input.title?.takeIf { it.isNotBlank() }
-                ?: input.groupKey?.takeIf { it.isNotBlank() }
+                ?: input.title?.takeIf { it.isNotBlank() && category == CategoryId.PEOPLE }
                 ?: input.notificationKey
         ).lowercase()
         return "${input.packageName}:$anchor"

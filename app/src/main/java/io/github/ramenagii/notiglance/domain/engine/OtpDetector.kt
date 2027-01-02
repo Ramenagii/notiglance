@@ -7,7 +7,7 @@ package io.github.ramenagii.notiglance.domain.engine
 object OtpDetector {
 
     private val otpKeywordRegex = Regex(
-        pattern = "\\b(otp|one[- ]?time\\s*(pin|passcode|password|code)|verification\\s*code|security\\s*code|auth(entication)?\\s*code|login\\s*code|2fa|mpin|confirmation\\s*code|do\\s*not\\s*share\\s*(this\\s*)?(code|otp|pin)|huwag\\s*ibigay|wag\\s*ibigay)\\b",
+        pattern = "\\b(otp|one[- ]?time\\s*(pin|passcode|password|code)|verification\\s*code|security\\s*code|auth(entication)?\\s*code|login\\s*code|2fa|mpin|confirmation\\s*code|your\\s+(?!(promo|voucher|discount|coupon|referral|invite|zip|postal|area|booking|tracking|order|qr)\\b)(\\w+\\s+)?code|(do\\s*not|don['’]?t)\\s*share\\s*((this|your|the)\\s*)?(code|otp|pin)|huwag\\s*ibigay|wag\\s*ibigay)\\b",
         option = RegexOption.IGNORE_CASE
     )
 
