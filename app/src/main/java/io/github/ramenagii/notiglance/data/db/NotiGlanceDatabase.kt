@@ -15,7 +15,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SequenceCounterEntity::class,
         DeletedAlertEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 abstract class NotiGlanceDatabase : RoomDatabase() {
@@ -38,6 +38,12 @@ abstract class NotiGlanceDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE notification_records ADD COLUMN seen_sequence INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun exists(context: Context): Boolean = context.getDatabasePath(DB_NAME).exists()
 
         fun create(context: Context): NotiGlanceDatabase {
@@ -46,7 +52,7 @@ abstract class NotiGlanceDatabase : RoomDatabase() {
                 NotiGlanceDatabase::class.java,
                 DB_NAME
             )
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
                 .build()
         }

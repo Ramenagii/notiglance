@@ -92,6 +92,14 @@ interface NotificationDao {
     )
     fun observeArchived(limit: Int = 250): Flow<List<NotificationRecordEntity>>
 
+    @Query(
+        """
+        UPDATE notification_records SET seen_sequence = :sequence
+        WHERE notification_key = :key AND last_event_sequence = :sequence AND seen_sequence < :sequence
+        """
+    )
+    suspend fun markSeen(key: String, sequence: Long): Int
+
     // The sequence guard keeps a message that arrives mid-swipe: the row no longer matches.
     @Query(
         """
@@ -176,6 +184,10 @@ interface DeletedAlertDao {
 
     @Query("UPDATE deleted_alerts SET is_active_in_shade = 0 WHERE notification_key = :key")
     suspend fun markInactive(key: String)
+
+    // Reconnection also removes stale markers, but the listener can stay bound for weeks.
+    @Query("DELETE FROM deleted_alerts WHERE is_active_in_shade = 0 AND last_updated_at_ms < :cutoffMs")
+    suspend fun deleteExpiredInactive(cutoffMs: Long)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: DeletedAlertEntity)

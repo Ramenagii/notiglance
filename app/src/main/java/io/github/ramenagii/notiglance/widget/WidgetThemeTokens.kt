@@ -32,7 +32,7 @@ val LightWidgetPalette = WidgetPalette(
     surface = Color(0xF2F9FAFE),
     label = Color(0xFF2E3857),
     secondaryLabel = Color(0xFF5C6482),
-    tint = Color(0xFF4A74EE),
+    tint = Color(0xFF345ACD),
     onTint = Color(0xFFFFFFFF)
 )
 
@@ -90,3 +90,13 @@ fun resolveWidgetThemeTokens(mode: WidgetThemeMode, monochrome: Boolean = false)
         onTint = pick { it.onTint }
     )
 }
+
+internal fun widgetOwl(monochrome: Boolean, resting: Boolean) = when {
+    monochrome && resting -> R.drawable.widget_owl_rest_mono
+    monochrome -> R.drawable.widget_owl_mono
+    resting -> R.drawable.widget_owl_rest
+    else -> R.drawable.widget_owl
+}
+
+internal fun widgetAccent(monochrome: Boolean) =
+    if (monochrome) Color(0xFF303030) else LightWidgetPalette.tint

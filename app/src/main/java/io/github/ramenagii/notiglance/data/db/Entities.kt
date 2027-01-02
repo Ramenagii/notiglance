@@ -56,7 +56,9 @@ data class NotificationRecordEntity(
     @ColumnInfo(name = "update_count")
     val updateCount: Int,
     @ColumnInfo(name = "message_count")
-    val messageCount: Int
+    val messageCount: Int,
+    @ColumnInfo(name = "seen_sequence", defaultValue = "0")
+    val seenSequence: Long = 0L
 ) {
     fun toDomain(): NotificationItem = NotificationItem(
         notificationKey = notificationKey,
@@ -77,7 +79,8 @@ data class NotificationRecordEntity(
         isPinned = isPinned,
         isDismissedFromOverview = isDismissedFromOverview,
         updateCount = updateCount,
-        messageCount = messageCount
+        messageCount = messageCount,
+        seenSequence = seenSequence
     )
 }
 

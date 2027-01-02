@@ -67,22 +67,22 @@ private val LightApple = AppleColors(
     cell = Color(0xFFFFFFFF),
     cellPressed = Color(0xFFEAF0FF),
     label = Color(0xFF2E3857),
-    secondaryLabel = Color(0xFF656D8A),
+    secondaryLabel = Color(0xFF606784),
     separator = Color(0x144A74EE),
     fill = Color(0xFFE6EDFE),
     tile = Color(0xFFE4EDFF),
     segmentThumb = Color(0xFFFFFFFF),
-    tint = Color(0xFF4A74EE),
+    tint = Color(0xFF315BDD),
     onTint = Color(0xFFFFFFFF),
-    buttonTop = Color(0xFF6690FB),
-    buttonBottom = Color(0xFF4F79F4),
+    buttonTop = Color(0xFF4067DF),
+    buttonBottom = Color(0xFF3053CD),
     cardShadow = Color(0x524A74EE),
-    heroTop = Color(0xFF6690F8),
-    heroBottom = Color(0xFF446DE8),
+    heroTop = Color(0xFF4067DF),
+    heroBottom = Color(0xFF304FC2),
     toast = Color(0xFF2E3857),
     toastAction = Color(0xFFA9C3FD),
-    red = Color(0xFFD70015),
-    glassFill = Color(0x99FFFFFF),
+    red = Color(0xFFB71D34),
+    glassFill = Color(0xE8FFFFFF),
     glassFallback = Color(0xF5FFFFFF),
     glassRimTop = Color(0xE6FFFFFF),
     glassRimBottom = Color(0x243C3C43)
@@ -98,18 +98,18 @@ private val DarkApple = AppleColors(
     separator = Color(0x33A9C3FD),
     fill = Color(0xFF28305A),
     tile = Color(0xFF222A50),
-    segmentThumb = Color(0xFF46528A),
+    segmentThumb = Color(0xFF1B2140),
     tint = Color(0xFF8DACFE),
     onTint = Color(0xFF121A38),
     buttonTop = Color(0xFF9DB8FF),
     buttonBottom = Color(0xFF7FA2FC),
     cardShadow = Color.Transparent,
-    heroTop = Color(0xFF6690F8),
-    heroBottom = Color(0xFF446DE8),
+    heroTop = Color(0xFF344FAB),
+    heroBottom = Color(0xFF23367F),
     toast = Color(0xFF3A4472),
     toastAction = Color(0xFFA9C3FD),
-    red = Color(0xFFFF6961),
-    glassFill = Color(0x8C252C50),
+    red = Color(0xFFFF827A),
+    glassFill = Color(0xED252C50),
     glassFallback = Color(0xF5252C50),
     glassRimTop = Color(0x4DFFFFFF),
     glassRimBottom = Color(0x14FFFFFF)
@@ -144,7 +144,7 @@ private val DarkMono = DarkApple.copy(
     separator = Color(0x29FFFFFF),
     fill = Color(0xFF3A3A3A),
     tile = Color(0xFF242424),
-    segmentThumb = Color(0xFF6A6A6A),
+    segmentThumb = Color(0xFF161616),
     tint = Color.White,
     onTint = Color.Black,
     buttonTop = Color.White,
@@ -153,7 +153,7 @@ private val DarkMono = DarkApple.copy(
     heroBottom = Color(0xFF1A1A1A),
     toast = Color(0xFF333333),
     toastAction = Color.White,
-    glassFill = Color(0x8C242424),
+    glassFill = Color(0xED242424),
     glassFallback = Color(0xF5242424),
     isMono = true
 )
@@ -196,6 +196,10 @@ private object PressTint : IndicationNodeFactory {
 private class PressTintNode(private val source: InteractionSource) : Modifier.Node(), DrawModifierNode {
     private var pressed = false
 
+    override fun onDetach() {
+        pressed = false
+    }
+
     override fun onAttach() {
         coroutineScope.launch {
             source.interactions.collect { interaction ->
@@ -226,16 +230,18 @@ object Apple {
         @Composable @ReadOnlyComposable get() = if (colors.isMono) Grayscale else null
 }
 
+internal fun appColors(darkTheme: Boolean, monochrome: Boolean): AppleColors = when {
+    monochrome -> if (darkTheme) DarkMono else LightMono
+    else -> if (darkTheme) DarkApple else LightApple
+}
+
 @Composable
 fun NotiGlanceTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     monochrome: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val c = when {
-        monochrome -> if (darkTheme) DarkMono else LightMono
-        else -> if (darkTheme) DarkApple else LightApple
-    }
+    val c = appColors(darkTheme, monochrome)
     val scheme = if (darkTheme) {
         darkColorScheme(
             primary = c.tint, onPrimary = c.onTint, background = c.background, onBackground = c.label,

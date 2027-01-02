@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import java.util.WeakHashMap
 import java.util.concurrent.TimeUnit
 
 /** Opaque handle that keeps deleted rows in memory while Undo is offered. */
@@ -329,6 +330,10 @@ class NotificationRepository(
         }
     }
 
+    /** Only the revision that the user actually opened can lose its dot. */
+    suspend fun markSeen(item: NotificationItem): Boolean =
+        notificationDao.markSeen(item.notificationKey, item.lastEventSequence) > 0
+
     suspend fun acknowledgeCategory(category: CategoryId): AckStateEntity {
         val now = clockMs()
         return db.withTransaction {
@@ -402,6 +407,10 @@ class NotificationRepository(
     suspend fun unarchiveItem(notificationKey: String, pinned: Boolean = false): Boolean =
         notificationDao.unarchive(notificationKey, pinned) > 0
 
+    // Access only inside Room write transactions. The UI owns the handle's lifetime.
+    // An Undo may outlive its screen but must never override a later destructive action.
+    private val pendingDeletes = WeakHashMap<DeletedItems, Unit>()
+
     /** Deletes an item and returns what [undoDelete] needs, or null when it changed after the user saw it. */
     suspend fun deleteItem(item: NotificationItem): DeletedItems? = db.withTransaction {
         val record = notificationDao.getByKey(item.notificationKey)
@@ -420,18 +429,29 @@ class NotificationRepository(
             }
             notificationDao.deleteByKey(it.notificationKey)
         }
-        DeletedItems(removed)
+        pendingDeletes.keys.removeAll { previous ->
+            val old = previous.records.first()
+            old.notificationKey == record.notificationKey ||
+                (!old.isGroupSummary && !record.isGroupSummary && old.conversationKey == record.conversationKey)
+        }
+        DeletedItems(removed).also { pendingDeletes[it] = Unit }
     }
 
     suspend fun undoDelete(deleted: DeletedItems) {
         db.withTransaction {
+            if (pendingDeletes.remove(deleted) == null) return@withTransaction
+            if (appRuleDao.getRule(deleted.records.first().packageName)?.isHidden == true) return@withTransaction
             for (record in deleted.records) {
-                val stillInShade = deletedAlertDao.get(record.notificationKey)?.isActiveInShade == true
-                deletedAlertDao.delete(record.notificationKey)
                 val replaced = notificationDao.getByKey(record.notificationKey) != null ||
                     (!record.isGroupSummary &&
                         notificationDao.getLatestByConversationKey(record.conversationKey) != null)
-                if (!replaced) notificationDao.upsert(record.copy(isActiveInShade = stillInShade))
+                if (replaced) continue
+                val marker = deletedAlertDao.get(record.notificationKey)
+                if (marker != null) {
+                    if (marker.contentHash != record.contentHash || marker.conversationKey != record.conversationKey) continue
+                    deletedAlertDao.delete(record.notificationKey)
+                }
+                notificationDao.upsert(record.copy(isActiveInShade = marker?.isActiveInShade == true))
             }
         }
     }
@@ -462,6 +482,7 @@ class NotificationRepository(
             )
             if (hidden) {
                 notificationDao.deleteByPackage(packageName)
+                pendingDeletes.keys.removeAll { it.records.first().packageName == packageName }
             }
         }
     }
@@ -475,12 +496,14 @@ class NotificationRepository(
             deletedAlertDao.rememberAllActive()
             notificationDao.deleteAll()
             ackStateDao.deleteAll()
+            pendingDeletes.clear()
         }
     }
 
     suspend fun pruneExpired(maxRows: Int = MAX_STORED_ROWS): Int {
         val settings = settingsStore.getCurrent()
         val cutoffMs = clockMs() - TimeUnit.DAYS.toMillis(settings.retentionDays.toLong())
+        deletedAlertDao.deleteExpiredInactive(cutoffMs)
         var deleted = notificationDao.deleteExpiredUnpinned(cutoffMs)
         val remaining = notificationDao.countAll()
         if (remaining > maxRows) {

@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -239,8 +238,9 @@ fun AppleScreen(
 ) {
     val c = Apple.colors
     val backdrop = rememberGlassBackdrop()
-    val collapsed by remember(listState) {
-        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 90 }
+    val collapsePx = with(LocalDensity.current) { AppleType.largeTitle.lineHeight.roundToPx() }
+    val collapsed by remember(listState, collapsePx) {
+        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > collapsePx }
     }
     val barTitleAlpha by animateFloatAsState(if (collapsed) 1f else 0f, appleSpring(), label = "barTitle")
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -281,29 +281,28 @@ fun AppleScreen(
                 .background(
                     Brush.verticalGradient(
                         0f to c.background,
-                        0.55f to c.background.copy(alpha = 0.85f),
+                        0.72f to c.background.copy(alpha = 0.96f),
                         1f to c.background.copy(alpha = 0f)
                     )
                 )
         )
-        Box(Modifier.fillMaxWidth().padding(top = top + 4.dp, start = 16.dp, end = 16.dp).height(48.dp)) {
-            if (onBack != null) {
-                Box(Modifier.align(Alignment.CenterStart)) {
-                    TileIconButton(ImageVector.vectorResource(R.drawable.ic_back), "Back", onBack)
+        // Allocate the title only the space left between the actual controls. A fixed
+        // inset clips long app names and overlaps Caught up at larger font sizes.
+        Row(
+            Modifier.fillMaxWidth().padding(top = top + 4.dp, start = 16.dp, end = 16.dp).height(48.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (onBack != null) TileIconButton(ImageVector.vectorResource(R.drawable.ic_back), "Back", onBack)
+            Box(Modifier.weight(1f).padding(start = if (onBack != null) 10.dp else 4.dp, end = 8.dp)) {
+                if (barTitleAlpha > 0.01f) {
+                    Text(
+                        title, style = AppleType.headline, color = c.label,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.alpha(barTitleAlpha)
+                    )
                 }
             }
-            if (barTitleAlpha > 0.01f) {
-                Text(
-                    title,
-                    style = AppleType.headline,
-                    color = c.label,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.align(Alignment.Center).padding(horizontal = 112.dp).alpha(barTitleAlpha)
-                )
-            }
             Row(
-                Modifier.align(Alignment.CenterEnd),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) { actions(backdrop) }
@@ -434,7 +433,7 @@ fun ToggleRow(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Uni
                     .offset { IntOffset(x.roundToPx(), 2.dp.roundToPx()) }
                     .size(27.dp)
                     .shadow(2.dp, CircleShape)
-                    .background(Color.White, CircleShape)
+                    .background(if (checked) c.onTint else c.secondaryLabel, CircleShape)
             )
         }
     }
@@ -449,45 +448,37 @@ fun <T> SegmentedControl(
     modifier: Modifier = Modifier
 ) {
     val c = Apple.colors
-    val index = options.indexOf(selected).coerceAtLeast(0)
-    BoxWithConstraints(
-        modifier.fillMaxWidth().height(40.dp).clip(CircleShape).background(c.fill).padding(2.dp)
-    ) {
-        val segment = maxWidth / options.size
-        val x by animateDpAsState(segment * index, appleSpring(), label = "segment")
-        Box(
-            Modifier
-                .offset { IntOffset(x.roundToPx(), 0) }
-                .width(segment)
-                .fillMaxHeight()
-                .shadow(1.dp, CircleShape)
-                .background(c.segmentThumb, CircleShape)
-        )
-        Row(Modifier.fillMaxSize().selectableGroup()) {
-            options.forEach { option ->
-                val isSelected = option == selected
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .selectable(
-                            selected = isSelected,
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            role = Role.RadioButton,
-                            onClick = { onSelect(option) }
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        label(option),
-                        style = AppleType.footnote.copy(
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
-                        ),
-                        color = c.label,
-                        maxLines = 1
-                    )
-                }
+    if (options.isEmpty()) return
+    val scale = LocalDensity.current.fontScale
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val segmentWidth = maxWidth / options.size
+        val stack = segmentWidth < 48.dp || segmentWidth < 40.dp * scale
+        val group = Modifier.fillMaxWidth().selectableGroup()
+            .background(c.fill, RoundedCornerShape(26.dp)).padding(2.dp)
+        val choice: @Composable (T, Modifier) -> Unit = { option, itemModifier ->
+            val active = selected == option
+            Box(
+                itemModifier
+                    .heightIn(min = 48.dp)
+                    .clip(CircleShape)
+                    .then(if (active) Modifier.background(c.segmentThumb).border(1.dp, c.tint, CircleShape) else Modifier)
+                    .selectable(selected = active, role = Role.RadioButton, onClick = { onSelect(option) })
+                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    label(option),
+                    style = AppleType.subhead.copy(fontWeight = if (active) FontWeight.Bold else FontWeight.Medium),
+                    textAlign = TextAlign.Center,
+                    color = if (active) c.tint else c.label
+                )
+            }
+        }
+        if (stack) {
+            Column(group) { options.forEach { choice(it, Modifier.fillMaxWidth()) } }
+        } else {
+            Row(group, verticalAlignment = Alignment.CenterVertically) {
+                options.forEach { choice(it, Modifier.weight(1f)) }
             }
         }
     }

@@ -7,7 +7,6 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.Lifecycle
@@ -105,7 +104,6 @@ fun OnboardingScreen(
     val motion = rememberOnboardingMotionEnabled()
 
     val fontScale = LocalDensity.current.fontScale
-    val compact = LocalConfiguration.current.screenHeightDp < 520 || fontScale > 1.35f
     val placement = if (step == LAST_STEP) rememberPlacement() else null
     val canPin = placement == Placement.AVAILABLE
     val hasWidget = placement == Placement.ADDED
@@ -113,10 +111,14 @@ fun OnboardingScreen(
     BackHandler(enabled = step > 0 || expanded != null) {
         if (step > 0) step-- else expanded = null
     }
-    Box(
+    BoxWithConstraints(
         Modifier.fillMaxSize().background(c.background).safeDrawingPadding(),
         contentAlignment = Alignment.TopCenter
     ) {
+        // Use the available viewport after system insets. On short screens scroll
+        // the buttons with the examples so the final card remains unobstructed.
+        val compact = maxHeight < 700.dp || fontScale > 1.35f
+        val narrow = maxWidth < 360.dp || fontScale > 1.2f
         Column(
             Modifier.widthIn(max = 520.dp).fillMaxSize()
                 .then(if (compact) Modifier.verticalScroll(key(step) { rememberScrollState() }) else Modifier)
@@ -127,9 +129,8 @@ fun OnboardingScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (step > 0) {
-                    PressableBox({ if (step > 0) step-- }, Modifier.size(48.dp)) {
-                        Icon(ImageVector.vectorResource(R.drawable.ic_back), "Back", tint = c.tint)
-                    }
+                    TileIconButton(ImageVector.vectorResource(R.drawable.ic_back), "Back") { if (step > 0) step-- }
+                    Spacer(Modifier.width(10.dp))
                 } else {
                     val pop = rememberPop(motion && enteredSteps and 1 == 0)
                     Image(painterResource(R.drawable.glance_mark), null, colorFilter = Apple.artFilter, modifier = Modifier.size(40.dp).pop(pop))
@@ -186,7 +187,7 @@ fun OnboardingScreen(
                                 StepTitle("See what’s new", "Your alerts, grouped and shortened.", Modifier.weight(1f))
                                 // Peeks in from the screen edge, past the page padding
                                 Image(painterResource(R.drawable.glance_peek), null, colorFilter = Apple.artFilter, modifier =
-                                    Modifier.offset(x = 20.dp).size(97.dp, 110.dp))
+                                    Modifier.offset(x = 20.dp).size(if (narrow) 68.dp else 97.dp, if (narrow) 80.dp else 110.dp))
                             }
                             DemoInbox(
                                 demoCaughtUp, expanded, motion,
@@ -430,7 +431,7 @@ private fun DemoInbox(
                 }
                 Text("$count saved", style = AppleType.footnote, color = c.secondaryLabel)
             }
-            PressableBox(onToggle, Modifier.heightIn(min = 48.dp)) {
+            PressableBox(onToggle, Modifier.widthIn(max = 144.dp).heightIn(min = 48.dp)) {
                 Swap(
                     caughtUp, motion,
                     Modifier

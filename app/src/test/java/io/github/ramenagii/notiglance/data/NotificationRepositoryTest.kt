@@ -283,12 +283,36 @@ class NotificationRepositoryTest {
         assertEquals(1, repository.pruneExpired())
     }
 
-    @Test fun upgradingKeepsSavedNotifications() = runBlocking {
+    @Test fun previewOnlyMarksTheOpenedRevision() = runBlocking {
+        val first = chat("a", "Hello", fakeNowMs)
+        repository.ingest(first)
+        repository.ingest(chat("b", "Lunch", fakeNowMs + 1).copy(title = "Ben", senderName = "Ben"))
+        val item = recent().first { it.notificationKey == "a" }
+        assertTrue(repository.markSeen(item))
+        assertEquals(false, repository.markSeen(item))
+        repository.ingest(first)
+        val snapshot = repository.buildWidgetSnapshot(WidgetSizeClass.STANDARD)
+        assertEquals(2, snapshot.totalCount)
+        assertEquals(1, snapshot.totalNewCount)
+        assertEquals(1, repository.observeAppGroups().first().single().newCount)
+        assertEquals(0L, repository.observeAckStates().first().first.ackSequence)
+        repository.ingest(chat("a", "Updated", fakeNowMs + 2))
+        assertEquals(false, repository.markSeen(item))
+        assertEquals(2, repository.buildWidgetSnapshot(WidgetSizeClass.STANDARD).totalNewCount)
+        repository.acknowledgeAll()
+        assertEquals(2, recent().size)
+        assertEquals(0, repository.buildWidgetSnapshot(WidgetSizeClass.STANDARD).totalNewCount)
+    }
+
+    @Test fun upgradingKeepsSavedNotifications() = verifyUpgrade(1)
+    @Test fun upgradingPreviewKeepsSavedNotifications() = verifyUpgrade(2)
+
+    private fun verifyUpgrade(version: Int) = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "migration.db"
         context.deleteDatabase(name)
         val schema = org.json.JSONObject(java.io.File(
-            "schemas/io.github.ramenagii.notiglance.data.db.NotiGlanceDatabase/1.json").readText()).getJSONObject("database")
+            "schemas/io.github.ramenagii.notiglance.data.db.NotiGlanceDatabase/$version.json").readText()).getJSONObject("database")
         android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(context.getDatabasePath(name).apply { parentFile?.mkdirs() }, null).use { old ->
             val tables = schema.getJSONArray("entities")
             for (i in 0 until tables.length()) {
@@ -300,11 +324,12 @@ class NotificationRepositoryTest {
             val setup = schema.getJSONArray("setupQueries")
             for (i in 0 until setup.length()) old.execSQL(setup.getString(i))
             old.execSQL("INSERT INTO notification_records VALUES ('k','p','App','c',NULL,'PEOPLE','Ana','Kept',NULL,'h',1,1,1,0,0,0,0,1,1)")
-            old.version = 1
+            old.version = version
         }
         val upgraded = Room.databaseBuilder(context, NotiGlanceDatabase::class.java, name)
-            .addMigrations(NotiGlanceDatabase.MIGRATION_1_2).build()
+            .addMigrations(NotiGlanceDatabase.MIGRATION_1_2, NotiGlanceDatabase.MIGRATION_2_3).build()
         try {
+            assertEquals(0L, upgraded.notificationDao().getByKey("k")?.seenSequence)
             assertEquals("Kept", upgraded.notificationDao().getByKey("k")?.textPreview)
             assertEquals(null, upgraded.deletedAlertDao().get("k"))
         } finally {

@@ -853,7 +853,7 @@ private fun NotificationCell(item: NotificationItem, isNew: Boolean, hidePreview
             }
         }
         PressableBox(onClick = onMenu, modifier = Modifier.size(48.dp)) {
-            Icon(ImageVector.vectorResource(R.drawable.ic_more), "Options for ${if (hidePreviews) item.appLabel else item.title}", tint = c.secondaryLabel, modifier = Modifier.size(22.dp))
+            Icon(ImageVector.vectorResource(R.drawable.ic_more), if (hidePreviews) "Options for ${item.appLabel}" else "Preview and options for ${item.title}", tint = c.secondaryLabel, modifier = Modifier.size(22.dp))
         }
     }
 }
@@ -861,6 +861,10 @@ private fun NotificationCell(item: NotificationItem, isNew: Boolean, hidePreview
 @Composable
 private fun ItemMenu(container: AppContainer, actions: ItemActions, item: NotificationItem, hidePreviews: Boolean = false, onDismiss: () -> Unit) {
     val context = LocalContext.current
+    // The options sheet is also the in-app full preview. Private mode reveals no content.
+    LaunchedEffect(item.notificationKey, item.lastEventSequence, hidePreviews) {
+        if (!hidePreviews) markPreviewSeen(container, item)
+    }
     var confirmingHide by remember(item.notificationKey) { mutableStateOf(false) }
     var choosingCategory by remember(item.notificationKey) { mutableStateOf(false) }
     // appScope, because this dialog leaves composition as soon as an action is picked
@@ -898,7 +902,8 @@ private fun ItemMenu(container: AppContainer, actions: ItemActions, item: Notifi
     } else {
         AppleAlert(
             title = if (hidePreviews) item.appLabel else item.title,
-            message = if (hidePreviews) item.category.displayName else item.appLabel,
+            message = if (hidePreviews) item.category.displayName else
+                listOf(item.appLabel, item.textPreview).filter { it.isNotBlank() }.joinToString("\n\n"),
             actions = listOf(
                 AlertAction(if (item.isPinned) "Unpin" else "Pin") {
                     run { container.repository.togglePin(item.notificationKey, !item.isPinned) }
@@ -1126,8 +1131,17 @@ private fun LazyListScope.pageItem(entrance: Entrance, index: Int, content: @Com
 
 // ---- Helpers --------------------------------------------------------------------------------
 
+private fun markPreviewSeen(container: AppContainer, item: NotificationItem) {
+    if (item.seenSequence >= item.lastEventSequence) return
+    container.appScope.launch {
+        if (container.repository.markSeen(item)) container.widgetRefresher.requestRefresh()
+    }
+}
+
 private fun openItem(container: AppContainer, context: Context, item: NotificationItem) {
-    if (!container.pendingIntentCache.openNotificationOrApp(context, item.notificationKey, item.packageName)) {
+    if (container.pendingIntentCache.openNotificationOrApp(context, item.notificationKey, item.packageName)) {
+        markPreviewSeen(container, item)
+    } else {
         Toast.makeText(context, "Couldn't open the source app", Toast.LENGTH_SHORT).show()
     }
 }

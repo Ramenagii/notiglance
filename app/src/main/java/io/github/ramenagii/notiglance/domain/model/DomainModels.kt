@@ -82,10 +82,11 @@ data class NotificationItem(
     val isPinned: Boolean,
     val isDismissedFromOverview: Boolean,
     val updateCount: Int,
-    val messageCount: Int
+    val messageCount: Int,
+    val seenSequence: Long = 0L
 ) {
     fun isNew(globalAckSeq: Long, categoryAckSeqs: Map<CategoryId, Long> = emptyMap()): Boolean {
-        val effectiveAck = maxOf(globalAckSeq, categoryAckSeqs[category] ?: 0L)
+        val effectiveAck = maxOf(globalAckSeq, categoryAckSeqs[category] ?: 0L, seenSequence)
         return lastEventSequence > effectiveAck
     }
 }

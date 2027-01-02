@@ -24,6 +24,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -69,7 +70,8 @@ fun InboxHero(newCount: Int, detail: String, modifier: Modifier = Modifier) {
             }
             Text(detail, style = AppleType.subhead, color = Color.White)
         }
-        Owl(awake = newCount > 0, blinkKey = newCount, modifier = Modifier.padding(start = 12.dp).size(92.dp))
+        val owlSize = if (LocalDensity.current.fontScale > 1.2f) 56.dp else 80.dp
+        Owl(awake = newCount > 0, blinkKey = newCount, modifier = Modifier.padding(start = 12.dp).size(owlSize))
     }
 }
 

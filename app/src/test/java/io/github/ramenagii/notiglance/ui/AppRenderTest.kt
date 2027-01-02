@@ -1,6 +1,9 @@
 package io.github.ramenagii.notiglance.ui
 
 import android.content.Context
+import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.graphics.luminance
+import io.github.ramenagii.notiglance.ui.theme.appColors
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -57,6 +60,27 @@ class AppRenderTest {
         if (::container.isInitialized) {
             container.appScope.cancel()
             if (container.storageInitialized) container.database.close()
+        }
+    }
+
+    @Test fun buttonAndHeroTextStayLegibleInEveryPalette() {
+        for (dark in listOf(false, true)) for (mono in listOf(false, true)) {
+            val c = appColors(dark, mono)
+            fun checkPair(name: String, text: ComposeColor, surface: ComposeColor) {
+                val a = text.luminance() + 0.05f
+                val b = surface.luminance() + 0.05f
+                val ratio = maxOf(a, b) / minOf(a, b)
+                assertTrue("$name contrast $ratio, dark=$dark mono=$mono", ratio >= 4.5f)
+            }
+            checkPair("Button top", c.onTint, c.buttonTop)
+            checkPair("Button bottom", c.onTint, c.buttonBottom)
+            checkPair("Selected tab and switch", c.onTint, c.tint)
+            checkPair("Action", c.tint, c.tile)
+            checkPair("Destructive action", c.red, c.tile)
+            checkPair("Hero top", ComposeColor.White, c.heroTop)
+            checkPair("Hero bottom", ComposeColor.White, c.heroBottom)
+            checkPair("Segment", c.tint, c.segmentThumb)
+            checkPair("Undo", c.toastAction, c.toast)
         }
     }
 

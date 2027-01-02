@@ -7,6 +7,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.glance.GlanceId
@@ -107,6 +108,12 @@ class WidgetRenderTest {
             assertTrue(lines.none { it in labels })
         } else {
             assertTrue(if (caughtUp) labels.none { it.startsWith("+") } else "+1" in labels)
+            val systemDark = context.resources.configuration.uiMode and
+                android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES
+            val dark = mode == WidgetThemeMode.OBSIDIAN || (mode == WidgetThemeMode.SYSTEM && systemDark)
+            val expectedLabel = widgetPalette(dark, monochrome).label.toArgb()
+            val people = texts.first { it.first.text.toString() == "People" }.first
+            assertTrue("Incorrect category contrast in $name", people.currentTextColor == expectedLabel)
             if (widthDp == 180 && heightDp == 110) {
                 assertTrue("\u2713" in labels)
                 assertTrue(lines.first() in labels)
@@ -140,6 +147,15 @@ class WidgetRenderTest {
         val labels = texts.map { it.first.text.toString() }
         assertTrue(labels.containsAll(listOf("7 new", "Caught up", "+4", "+2", "+1")))
     }
+
+    @Test @Config(qualifiers = "+night")
+    fun systemNight() = check("system-night", 210, WidgetThemeMode.SYSTEM)
+
+    @Test @Config(qualifiers = "+night")
+    fun lightOverrideAtNight() = check("light-at-night", 210, WidgetThemeMode.CERAMIC)
+
+    @Test @Config(qualifiers = "+night")
+    fun systemMonoNight() = check("system-mono-night", 210, WidgetThemeMode.SYSTEM, monochrome = true)
 
     @Test fun privateGrid() = check("private-grid", 210, WidgetThemeMode.CERAMIC, hidden = true)
     @Test fun narrowCompact() = check("narrow-compact", 110, WidgetThemeMode.OBSIDIAN, widthDp = 180)

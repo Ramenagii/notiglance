@@ -1,5 +1,15 @@
 # Implementation Tracker
 
+## Preview follow-up (2027-01-02)
+
+- The widget header combines the owl, counts and Caught up. Private grids keep their last badge aligned. The picker image and settings preview reflect the new header.
+- The app now uses a night window theme. Switch thumbs, tab selection and button labels have distinct colors across blue and monochrome palettes. Short setup screens scroll as one page.
+- Opening a saved preview from **…** or dispatching a source launch marks only that revision seen. Hidden previews and passive scrolling leave dots intact. Room migrations from schemas 1 and 2 preserve history and default the new field to zero.
+- Clear history, hiding an app and newer deletions invalidate older delete handles. Retention cleanup removes expired inactive deletion markers.
+- 79 tests passed with debug assembly and lint. Lint reported 0 errors and 53 warnings including 20 complex vector paths. Render checks covered narrow onboarding, blue and monochrome inboxes, narrow and private widgets, system night mode and forced light at night.
+- [ ] On a device, switch light and dark while a widget is placed, resize in both directions, and check buttons at 150% font scale with TalkBack. Check tab taps on a 2 GB device, real notification payloads, Android 15/16 code redaction and battery use.
+- [ ] Install over 0.2.0 with a matching signing key. Check that a preview clears one dot across app and widget, a newer same-key message remains new, and a hidden preview leaves its dot. Check reconnection after dismissal.
+
 ## Swipe, motion and new artwork (2027-01-01, unreleased)
 
 - Added swipe to archive or delete with Undo, an Archived tab, page entrances, an owl header that sleeps when caught up, and artwork from the asset sheet.
